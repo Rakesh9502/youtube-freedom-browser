@@ -1,11 +1,17 @@
+
 import SwiftUI
 import WebKit
 
 struct ContentView: View {
+
+    @Environment(\.scenePhase) private var scenePhase
+
     @State private var address = "https://www.youtube.com"
     @State private var webView: WKWebView?
+    @State private var playbackStatus = "Not checked"
 
     var body: some View {
+
         VStack(spacing: 0) {
 
             HStack {
@@ -29,7 +35,12 @@ struct ContentView: View {
 
             YouTubeWebView(webView: $webView)
 
+            Text("Playback status: \(playbackStatus)")
+                .font(.caption)
+                .padding(5)
+
             HStack {
+
                 Button {
                     webView?.goBack()
                 } label: {
@@ -64,9 +75,16 @@ struct ContentView: View {
             .font(.title3)
             .padding()
         }
+        .onChange(of: scenePhase) { newPhase in
+
+            if newPhase == .active {
+                checkPlayback()
+            }
+        }
     }
 
     private func openWebsite() {
+
         var text = address.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
@@ -79,7 +97,33 @@ struct ContentView: View {
            let scheme = url.scheme,
            ["http", "https"].contains(scheme),
            let webView = webView {
+
             webView.load(URLRequest(url: url))
+        }
+    }
+
+    private func checkPlayback() {
+
+        guard let webView = webView else { return }
+
+        webView.requestMediaPlaybackState { state in
+
+            DispatchQueue.main.async {
+
+                switch state {
+                case .playing:
+                    playbackStatus = "PLAYING"
+
+                case .paused:
+                    playbackStatus = "PAUSED"
+
+                case .suspended:
+                    playbackStatus = "SUSPENDED"
+
+                @unknown default:
+                    playbackStatus = "UNKNOWN"
+                }
+            }
         }
     }
 }
