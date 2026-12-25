@@ -10,11 +10,14 @@ targets:
   YouTubeFreedomBrowser:
     type: application
     platform: iOS
+
     sources:
       - path: YouTubeFreedomBrowser
-        type: group
+        excludes:
+          - Info.plist
 
     info:
+      path: YouTubeFreedomBrowser/Info.plist
       properties:
         UIBackgroundModes:
           - audio
