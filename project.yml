@@ -12,6 +12,12 @@ targets:
     platform: iOS
     sources:
       - path: YouTubeFreedomBrowser
+
+    info:
+      properties:
+        UIBackgroundModes:
+          - audio
+
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.rakesh9502.youtubefreedombrowser
