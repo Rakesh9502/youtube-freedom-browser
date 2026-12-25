@@ -1,0 +1,24 @@
+
+name: YouTubeFreedomBrowser
+
+options:
+  bundleIdPrefix: com.rakesh9502
+  deploymentTarget:
+    iOS: "16.0"
+
+targets:
+  YouTubeFreedomBrowser:
+    type: application
+    platform: iOS
+    sources:
+      - path: YouTubeFreedomBrowser
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.rakesh9502.youtubefreedombrowser
+        PRODUCT_NAME: YouTubeFreedomBrowser
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        CODE_SIGN_STYLE: Automatic
