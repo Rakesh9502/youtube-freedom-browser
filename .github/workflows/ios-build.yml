@@ -1,5 +1,5 @@
 
-name: iOS Browser Build
+name: iPhone Browser Build
 
 on:
   push:
@@ -21,20 +21,27 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
-      - name: Build iOS Simulator app
+      - name: Build for iPhone
         run: |
           xcodebuild \
             -project YouTubeFreedomBrowser.xcodeproj \
             -scheme YouTubeFreedomBrowser \
-            -sdk iphonesimulator \
+            -sdk iphoneos \
             -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Upload build artifact
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Debug-iphoneos/YouTubeFreedomBrowser.app build/ipa/Payload/
+          cd build/ipa
+          zip -r ../YouTubeFreedomBrowser.ipa Payload
+
+      - name: Upload iPhone IPA
         uses: actions/upload-artifact@v4
         with:
-          name: YouTubeFreedomBrowser-Simulator
-          path: build/DerivedData/Build/Products/Debug-iphonesimulator/YouTubeFreedomBrowser.app
+          name: YouTubeFreedomBrowser-iPhone
+          path: build/YouTubeFreedomBrowser.ipa
