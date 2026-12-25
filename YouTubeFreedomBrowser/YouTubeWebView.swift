@@ -23,7 +23,7 @@ struct YouTubeWebView: UIViewRepresentable {
 
         webView = view
 
-        if let url = URL(string: "https://www.youtube.com") {
+        if let url = URL(string: "https://m.youtube.com") {
             view.load(URLRequest(url: url))
         }
 
@@ -33,28 +33,5 @@ struct YouTubeWebView: UIViewRepresentable {
     func updateUIView(
         _ uiView: WKWebView,
         context: Context
-    ) {
-    }
-
-    // Check whether WebKit believes media is playing
-    func checkPlayback(_ view: WKWebView) {
-
-        view.requestMediaPlaybackState { state in
-
-            switch state {
-
-            case .playing:
-                print("YOUTUBE PLAYBACK STATE: PLAYING")
-
-            case .paused:
-                print("YOUTUBE PLAYBACK STATE: PAUSED")
-
-            case .suspended:
-                print("YOUTUBE PLAYBACK STATE: SUSPENDED")
-
-            @unknown default:
-                print("YOUTUBE PLAYBACK STATE: UNKNOWN")
-            }
-        }
-    }
+    ) {}
 }

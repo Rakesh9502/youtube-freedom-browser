@@ -6,7 +6,7 @@ struct ContentView: View {
 
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var address = "https://www.youtube.com"
+    @State private var address = "https://m.youtube.com"
     @State private var webView: WKWebView?
     @State private var playbackStatus = "Not checked"
 
@@ -66,7 +66,7 @@ struct ContentView: View {
                 Spacer()
 
                 Button {
-                    address = "https://www.youtube.com"
+                    address = "https://m.youtube.com"
                     openWebsite()
                 } label: {
                     Image(systemName: "house")
