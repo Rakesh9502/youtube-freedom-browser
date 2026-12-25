@@ -10,9 +10,9 @@ targets:
   YouTubeFreedomBrowser:
     type: application
     platform: iOS
-
     sources:
-      - path: "./YouTubeFreedomBrowser/"
+      - path: YouTubeFreedomBrowser
+        type: group
 
     info:
       properties:
