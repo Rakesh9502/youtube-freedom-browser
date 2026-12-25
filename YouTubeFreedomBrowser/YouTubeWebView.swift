@@ -1,3 +1,4 @@
+
 import SwiftUI
 import WebKit
 
@@ -6,7 +7,15 @@ struct YouTubeWebView: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
+
+        // Allow videos to play inside the webpage
         configuration.allowsInlineMediaPlayback = true
+
+        // Enable Picture-in-Picture
+        configuration.allowsPictureInPictureMediaPlayback = true
+
+        // Allow playback without requiring another tap
+        configuration.mediaTypesRequiringUserActionForPlayback = []
 
         let view = WKWebView(
             frame: .zero,
