@@ -1,27 +1,118 @@
 
 import Foundation
-import MediaPlayer
 import WebKit
+import NowPlaying
+import Observation
 
-final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
+@available(iOS 27.0, *)
+@Observable
+@MainActor
+final class MediaRemoteCommandManager: NSObject,
+                                      WKScriptMessageHandler,
+                                      MediaSessionRepresentable {
 
     static let shared = MediaRemoteCommandManager()
 
+    // Unique identity for this browser's media session.
+    let id = "com.rakesh9502.youtube-freedom-browser"
+
+    // WebView is not part of the observable media state.
+    @ObservationIgnored
     weak var webView: WKWebView?
 
-    private var videoTitle = "YouTube"
-    private var duration: Double = 0
-    private var currentTime: Double = 0
-    private var isPlaying = false
+    @ObservationIgnored
+    private var session: MediaSession<MediaRemoteCommandManager>?
+
+    // Media information received from YouTube.
+    var videoID = ""
+    var videoTitle = "YouTube"
+    var duration: TimeInterval = 0
+    var currentTime: TimeInterval = 0
+    var isPlaying = false
+
+    var hasNext = false
+    var hasPrevious = false
 
     private override init() {
         super.init()
-        configureRemoteCommands()
     }
+
+    // MARK: - Now Playing content
+
+    var content: (any MediaContentRepresentable)? {
+
+        guard duration > 0 else {
+            return nil
+        }
+
+        return GenericContent(
+            id: videoID.isEmpty ? videoTitle : videoID,
+            title: videoTitle,
+            subtitle: "YouTube",
+            type: .video,
+            duration: .finite(duration),
+            artwork: nil
+        )
+    }
+
+    // MARK: - Playback state
+
+    var playbackSnapshot: MediaPlaybackSnapshot? {
+
+        guard duration > 0 else {
+            return nil
+        }
+
+        return MediaPlaybackSnapshot(
+            state: isPlaying
+                ? .playing(rate: 1.0)
+                : .paused,
+            elapsedTime: currentTime,
+            timestamp: .now
+        )
+    }
+
+    // MARK: - Lock-screen commands
+
+    var commands: [MediaCommand] {
+
+        [
+            .play { [weak self] in
+                guard let self else { return }
+                try await self.sendCommand("play")
+            },
+
+            .pause { [weak self] in
+                guard let self else { return }
+                try await self.sendCommand("pause")
+            },
+
+            .togglePlayPause { [weak self] in
+                guard let self else { return }
+                try await self.sendCommand("toggle")
+            },
+
+            .next { [weak self] in
+                guard let self else { return }
+                try await self.sendCommand("next")
+            }
+            .enabled(hasNext),
+
+            .previous { [weak self] in
+                guard let self else { return }
+                try await self.sendCommand("previous")
+            }
+            .enabled(hasPrevious)
+        ]
+    }
+
+    // MARK: - WebView connection
 
     func attach(to webView: WKWebView) {
         self.webView = webView
     }
+
+    // MARK: - Receive JavaScript messages
 
     func userContentController(
         _ userContentController: WKUserContentController,
@@ -42,9 +133,18 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
             return
         }
 
-        if let title = data["title"] as? String,
-           !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            videoTitle = title
+        updateState(data)
+    }
+
+    private func updateState(_ data: [String: Any]) {
+
+        if let value = data["videoID"] as? String {
+            videoID = value
+        }
+
+        if let value = data["title"] as? String,
+           !value.isEmpty {
+            videoTitle = value
         }
 
         if let value = data["duration"] as? NSNumber {
@@ -59,97 +159,63 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
             isPlaying = value
         }
 
-        updateNowPlayingInfo()
-        updateCommandAvailability()
+        if let value = data["hasNext"] as? Bool {
+            hasNext = value
+        }
+
+        if let value = data["hasPrevious"] as? Bool {
+            hasPrevious = value
+        }
+
+        if duration > 0 {
+            activateSessionIfNeeded()
+        }
     }
 
-    private func configureRemoteCommands() {
+    // MARK: - Create the native Now Playing session
 
-        let center = MPRemoteCommandCenter.shared()
+    private func activateSessionIfNeeded() {
 
-        center.playCommand.isEnabled = true
-        center.pauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.isEnabled = true
-
-        // Register track navigation commands.
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            self?.sendCommand("next") ?? .commandFailed
+        guard session == nil else {
+            return
         }
 
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            self?.sendCommand("previous") ?? .commandFailed
-        }
+        let newSession = MediaSession(self)
+        session = newSession
 
-        center.playCommand.addTarget { [weak self] _ in
-            self?.sendCommand("play") ?? .commandFailed
-        }
+        Task { @MainActor in
 
-        center.pauseCommand.addTarget { [weak self] _ in
-            self?.sendCommand("pause") ?? .commandFailed
-        }
+            do {
+                try await newSession.requestToBecomeSystemPrimary()
 
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            self?.sendCommand("toggle") ?? .commandFailed
-        }
+                print("YouTube Now Playing session activated")
 
-        updateCommandAvailability()
+            } catch {
+                print("Now Playing activation failed: \(error)")
+            }
+        }
     }
 
-    // Show track navigation whenever a video is available.
-    // Do not rely on YouTube's mobile page exposing desktop selectors.
-    private func updateCommandAvailability() {
+    // MARK: - Send commands to YouTube
 
-        let center = MPRemoteCommandCenter.shared()
+    private func sendCommand(_ command: String) async throws {
 
-        let videoAvailable = duration > 0
-
-        center.nextTrackCommand.isEnabled = videoAvailable
-        center.previousTrackCommand.isEnabled = videoAvailable
-
-        // Disable seek and 10-second skip commands.
-        center.skipForwardCommand.isEnabled = false
-        center.skipBackwardCommand.isEnabled = false
-        center.seekForwardCommand.isEnabled = false
-        center.seekBackwardCommand.isEnabled = false
-    }
-
-    private func sendCommand(
-        _ command: String
-    ) -> MPRemoteCommandHandlerStatus {
-
-        guard let webView = webView else {
-            return .commandFailed
+        guard let webView else {
+            print("YouTube WebView is unavailable")
+            return
         }
 
         let script = """
-        if (window.__youtubeFreedomRemote &&
-            typeof window.__youtubeFreedomRemote.\(command) === "function") {
+        if (
+            window.__youtubeFreedomRemote &&
+            typeof window.__youtubeFreedomRemote.\(command) === "function"
+        ) {
             window.__youtubeFreedomRemote.\(command)();
+        } else {
+            console.log("YouTube command unavailable: \(command)");
         }
         """
 
-        webView.evaluateJavaScript(script) { _, error in
-            if let error = error {
-                print("Media command error: \(error)")
-            }
-        }
-
-        return .success
-    }
-
-    private func updateNowPlayingInfo() {
-
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: videoTitle,
-            MPMediaItemPropertyArtist: "YouTube",
-            MPNowPlayingInfoPropertyElapsedPlaybackTime: currentTime,
-            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? 1.0 : 0.0
-        ]
-
-        if duration > 0 {
-            info[MPMediaItemPropertyPlaybackDuration] = duration
-        }
-
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        _ = try await webView.evaluateJavaScript(script)
     }
 }

@@ -10,21 +10,21 @@ struct YouTubeWebView: UIViewRepresentable {
 
         let configuration = WKWebViewConfiguration()
 
-        // Video playback settings.
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
-        // JavaScript communication and injection.
         let contentController = WKUserContentController()
 
-        // Connect JavaScript messages to native iOS.
-        contentController.add(
-            MediaRemoteCommandManager.shared,
-            name: "mediaBridge"
-        )
+        // Register native Now Playing bridge on iOS 27+.
+        if #available(iOS 27.0, *) {
+            contentController.add(
+                MediaRemoteCommandManager.shared,
+                name: "mediaBridge"
+            )
+        }
 
-        // Brave-style background playback script.
+        // Preserve Brave-style background playback.
         let backgroundScript = WKUserScript(
             source: MediaBackgroundingScript.source,
             injectionTime: .atDocumentStart,
@@ -34,7 +34,7 @@ struct YouTubeWebView: UIViewRepresentable {
 
         contentController.addUserScript(backgroundScript)
 
-        // YouTube media controls bridge.
+        // Inject YouTube media bridge.
         let mediaBridgeScript = WKUserScript(
             source: YouTubeMediaBridgeScript.source,
             injectionTime: .atDocumentStart,
@@ -46,7 +46,6 @@ struct YouTubeWebView: UIViewRepresentable {
 
         configuration.userContentController = contentController
 
-        // Create browser.
         let view = WKWebView(
             frame: .zero,
             configuration: configuration
@@ -54,12 +53,12 @@ struct YouTubeWebView: UIViewRepresentable {
 
         view.allowsBackForwardNavigationGestures = true
 
-        // Attach native media command manager.
-        MediaRemoteCommandManager.shared.attach(to: view)
+        if #available(iOS 27.0, *) {
+            MediaRemoteCommandManager.shared.attach(to: view)
+        }
 
         webView = view
 
-        // Load YouTube mobile website.
         if let url = URL(string: "https://m.youtube.com") {
             view.load(URLRequest(url: url))
         }

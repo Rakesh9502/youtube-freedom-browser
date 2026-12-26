@@ -56,16 +56,12 @@ enum YouTubeMediaBridgeScript {
                         element.innerText
                     ].filter(Boolean).join(" ");
 
-                    if (
-                        pattern.test(label) &&
-                        isUsable(element)
-                    ) {
+                    if (pattern.test(label) && isUsable(element)) {
                         return element;
                     }
                 }
             }
 
-            // Fallback for YouTube's mobile player control layout.
             const container = document.querySelector(
                 ".player-controls-middle-core-buttons"
             );
@@ -73,7 +69,6 @@ enum YouTubeMediaBridgeScript {
             if (container) {
 
                 const children = Array.from(container.children);
-
                 const index = direction === "previous" ? 0 : 4;
 
                 if (children[index]) {
@@ -109,7 +104,6 @@ enum YouTubeMediaBridgeScript {
                 document.querySelectorAll(selector).forEach(anchor => {
 
                     try {
-
                         const url = new URL(anchor.href, location.href);
                         const videoId = url.searchParams.get("v");
 
@@ -117,7 +111,6 @@ enum YouTubeMediaBridgeScript {
                             seen.add(videoId);
                             links.push(anchor);
                         }
-
                     } catch (_) {}
                 });
             }
@@ -173,8 +166,10 @@ enum YouTubeMediaBridgeScript {
 
             const player = getPlayer();
 
-            if (player &&
-                typeof player.getPlaylist === "function") {
+            if (
+                player &&
+                typeof player.getPlaylist === "function"
+            ) {
 
                 try {
 
@@ -198,12 +193,8 @@ enum YouTubeMediaBridgeScript {
             }
 
             return {
-                hasPrevious: Boolean(
-                    getMobileButton("previous")
-                ),
-                hasNext: Boolean(
-                    getMobileButton("next")
-                ),
+                hasPrevious: Boolean(getMobileButton("previous")),
+                hasNext: Boolean(getMobileButton("next")),
                 index: 0,
                 count: 0
             };
@@ -245,7 +236,14 @@ enum YouTubeMediaBridgeScript {
                 const navigation =
                     getNavigationAvailability();
 
-                handler.postMessage({
+                const videoID =
+                    new URL(location.href).searchParams.get("v") ||
+                    videoData?.video_id ||
+                    "";
+
+                const state = {
+
+                    videoID: videoID,
 
                     title:
                         videoData?.title ||
@@ -267,7 +265,9 @@ enum YouTubeMediaBridgeScript {
                     queueIndex: navigation.index,
 
                     queueCount: navigation.count
-                });
+                };
+
+                handler.postMessage(state);
 
             } catch (error) {
                 console.log("Media bridge error:", error);
@@ -278,7 +278,6 @@ enum YouTubeMediaBridgeScript {
 
             const player = getPlayer();
 
-            // Use YouTube's player navigation API when available.
             if (player) {
 
                 const method = direction === "next"
@@ -286,14 +285,12 @@ enum YouTubeMediaBridgeScript {
                     : "previousVideo";
 
                 if (typeof player[method] === "function") {
-
                     player[method]();
                     setTimeout(postState, 800);
                     return true;
                 }
             }
 
-            // Try YouTube's actual mobile or desktop navigation button.
             const button = getMobileButton(direction);
 
             if (button) {
@@ -302,7 +299,6 @@ enum YouTubeMediaBridgeScript {
                 return true;
             }
 
-            // Finally, navigate through a visible playlist.
             const playlist = getPlaylistPosition();
 
             if (playlist) {
@@ -316,22 +312,17 @@ enum YouTubeMediaBridgeScript {
                     nextIndex < playlist.count
                 ) {
 
-                    const nextUrl =
-                        new URL(
-                            playlist.links[nextIndex].href,
-                            location.href
-                        );
+                    const nextUrl = new URL(
+                        playlist.links[nextIndex].href,
+                        location.href
+                    );
 
                     location.assign(nextUrl.href);
                     return true;
                 }
             }
 
-            console.log(
-                "No available playlist action:",
-                direction
-            );
-
+            console.log("No available playlist action:", direction);
             return false;
         }
 
@@ -345,7 +336,6 @@ enum YouTubeMediaBridgeScript {
                 switch (action) {
 
                     case "play":
-
                         if (typeof player?.playVideo === "function") {
                             player.playVideo();
                         } else {
@@ -354,7 +344,6 @@ enum YouTubeMediaBridgeScript {
                         break;
 
                     case "pause":
-
                         if (typeof player?.pauseVideo === "function") {
                             player.pauseVideo();
                         } else {
@@ -363,7 +352,6 @@ enum YouTubeMediaBridgeScript {
                         break;
 
                     case "toggle":
-
                         if (video) {
                             video.paused
                                 ? video.play()
