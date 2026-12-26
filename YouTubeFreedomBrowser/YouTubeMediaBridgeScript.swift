@@ -7,12 +7,21 @@ enum YouTubeMediaBridgeScript {
     (() => {
         "use strict";
 
-        if (window.top !== window ||
-            window.__youtubeFreedomBridgeInstalled) {
+        if (
+            window.top !== window ||
+            window.__youtubeFreedomBridgeInstalled
+        ) {
             return;
         }
 
         window.__youtubeFreedomBridgeInstalled = true;
+
+        let mediaSessionPatchInstalled = false;
+        let mediaSessionActionsInstalled = false;
+
+        // --------------------------------------------------
+        // YouTube player access
+        // --------------------------------------------------
 
         function getPlayer() {
             return document.getElementById("movie_player");
@@ -24,11 +33,17 @@ enum YouTubeMediaBridgeScript {
         }
 
         function isUsable(element) {
-            return element &&
-                   !element.disabled &&
-                   element.getAttribute("aria-disabled") !== "true" &&
-                   element.getClientRects().length > 0;
+            return Boolean(
+                element &&
+                !element.disabled &&
+                element.getAttribute("aria-disabled") !== "true" &&
+                element.getClientRects().length > 0
+            );
         }
+
+        // --------------------------------------------------
+        // Playlist detection
+        // --------------------------------------------------
 
         function getMobileButton(direction) {
 
@@ -62,28 +77,6 @@ enum YouTubeMediaBridgeScript {
                 }
             }
 
-            const container = document.querySelector(
-                ".player-controls-middle-core-buttons"
-            );
-
-            if (container) {
-
-                const children = Array.from(container.children);
-                const index = direction === "previous" ? 0 : 4;
-
-                if (children[index]) {
-
-                    const candidate =
-                        children[index].querySelector(
-                            "button, [role='button']"
-                        ) || children[index];
-
-                    if (isUsable(candidate)) {
-                        return candidate;
-                    }
-                }
-            }
-
             return null;
         }
 
@@ -104,13 +97,15 @@ enum YouTubeMediaBridgeScript {
                 document.querySelectorAll(selector).forEach(anchor => {
 
                     try {
-                        const url = new URL(anchor.href, location.href);
-                        const videoId = url.searchParams.get("v");
 
-                        if (videoId && !seen.has(videoId)) {
-                            seen.add(videoId);
+                        const url = new URL(anchor.href, location.href);
+                        const videoID = url.searchParams.get("v");
+
+                        if (videoID && !seen.has(videoID)) {
+                            seen.add(videoID);
                             links.push(anchor);
                         }
+
                     } catch (_) {}
                 });
             }
@@ -121,20 +116,23 @@ enum YouTubeMediaBridgeScript {
         function getPlaylistPosition() {
 
             const links = getPlaylistLinks();
-            const currentId =
+
+            const currentID =
                 new URL(location.href).searchParams.get("v");
 
-            if (!currentId || links.length === 0) {
+            if (!currentID || links.length === 0) {
                 return null;
             }
 
             const index = links.findIndex(anchor => {
 
                 try {
+
                     return new URL(
                         anchor.href,
                         location.href
-                    ).searchParams.get("v") === currentId;
+                    ).searchParams.get("v") === currentID;
+
                 } catch (_) {
                     return false;
                 }
@@ -153,17 +151,6 @@ enum YouTubeMediaBridgeScript {
 
         function getNavigationAvailability() {
 
-            const playlist = getPlaylistPosition();
-
-            if (playlist) {
-                return {
-                    hasPrevious: playlist.index > 0,
-                    hasNext: playlist.index < playlist.count - 1,
-                    index: playlist.index,
-                    count: playlist.count
-                };
-            }
-
             const player = getPlayer();
 
             if (
@@ -181,6 +168,7 @@ enum YouTubeMediaBridgeScript {
                         Number.isInteger(index) &&
                         items.length > 0
                     ) {
+
                         return {
                             hasPrevious: index > 0,
                             hasNext: index < items.length - 1,
@@ -192,6 +180,18 @@ enum YouTubeMediaBridgeScript {
                 } catch (_) {}
             }
 
+            const playlist = getPlaylistPosition();
+
+            if (playlist) {
+
+                return {
+                    hasPrevious: playlist.index > 0,
+                    hasNext: playlist.index < playlist.count - 1,
+                    index: playlist.index,
+                    count: playlist.count
+                };
+            }
+
             return {
                 hasPrevious: Boolean(getMobileButton("previous")),
                 hasNext: Boolean(getMobileButton("next")),
@@ -199,6 +199,284 @@ enum YouTubeMediaBridgeScript {
                 count: 0
             };
         }
+
+        // --------------------------------------------------
+        // Previous / Next navigation
+        // --------------------------------------------------
+
+        function navigatePlaylist(direction) {
+
+            const player = getPlayer();
+
+            if (player) {
+
+                const method = direction === "next"
+                    ? "nextVideo"
+                    : "previousVideo";
+
+                if (typeof player[method] === "function") {
+
+                    const playlist =
+                        typeof player.getPlaylist === "function"
+                            ? player.getPlaylist()
+                            : null;
+
+                    if (Array.isArray(playlist) && playlist.length > 0) {
+
+                        const index = player.getPlaylistIndex();
+
+                        const available = direction === "next"
+                            ? index < playlist.length - 1
+                            : index > 0;
+
+                        if (available) {
+                            player[method]();
+                            setTimeout(postState, 1000);
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            const button = getMobileButton(direction);
+
+            if (button) {
+                button.click();
+                setTimeout(postState, 1000);
+                return true;
+            }
+
+            const playlist = getPlaylistPosition();
+
+            if (playlist) {
+
+                const nextIndex = direction === "next"
+                    ? playlist.index + 1
+                    : playlist.index - 1;
+
+                if (
+                    nextIndex >= 0 &&
+                    nextIndex < playlist.count
+                ) {
+
+                    const nextURL = new URL(
+                        playlist.links[nextIndex].href,
+                        location.href
+                    );
+
+                    location.assign(nextURL.href);
+                    return true;
+                }
+            }
+
+            console.log(
+                "No playlist navigation available:",
+                direction
+            );
+
+            return false;
+        }
+
+        // --------------------------------------------------
+        // IMPORTANT:
+        // Override the webpage Media Session API.
+        //
+        // YouTube can register seekbackward/seekforward,
+        // which produces 10-second Lock Screen controls.
+        //
+        // We remove those handlers and register track
+        // navigation instead.
+        // --------------------------------------------------
+
+        function installMediaSessionActions() {
+
+            try {
+
+                const mediaSession = navigator.mediaSession;
+
+                if (
+                    !mediaSession ||
+                    typeof mediaSession.setActionHandler !== "function"
+                ) {
+                    return false;
+                }
+
+                // Remove YouTube's time-based skip actions.
+                try {
+                    mediaSession.setActionHandler(
+                        "seekbackward",
+                        null
+                    );
+                } catch (_) {}
+
+                try {
+                    mediaSession.setActionHandler(
+                        "seekforward",
+                        null
+                    );
+                } catch (_) {}
+
+                // Register playlist navigation actions.
+                try {
+
+                    mediaSession.setActionHandler(
+                        "previoustrack",
+                        () => navigatePlaylist("previous")
+                    );
+
+                } catch (error) {
+
+                    console.log(
+                        "Previous track action unavailable:",
+                        error
+                    );
+                }
+
+                try {
+
+                    mediaSession.setActionHandler(
+                        "nexttrack",
+                        () => navigatePlaylist("next")
+                    );
+
+                } catch (error) {
+
+                    console.log(
+                        "Next track action unavailable:",
+                        error
+                    );
+                }
+
+                mediaSessionActionsInstalled = true;
+
+                return true;
+
+            } catch (error) {
+
+                console.log(
+                    "Media Session registration error:",
+                    error
+                );
+
+                return false;
+            }
+        }
+
+        function patchMediaSessionAPI() {
+
+            if (mediaSessionPatchInstalled) {
+                return true;
+            }
+
+            try {
+
+                const mediaSession = navigator.mediaSession;
+
+                if (!mediaSession) {
+                    return false;
+                }
+
+                let prototype = Object.getPrototypeOf(mediaSession);
+
+                while (
+                    prototype &&
+                    !Object.prototype.hasOwnProperty.call(
+                        prototype,
+                        "setActionHandler"
+                    )
+                ) {
+                    prototype = Object.getPrototypeOf(prototype);
+                }
+
+                if (!prototype) {
+                    return false;
+                }
+
+                const descriptor =
+                    Object.getOwnPropertyDescriptor(
+                        prototype,
+                        "setActionHandler"
+                    );
+
+                if (
+                    !descriptor ||
+                    typeof descriptor.value !== "function"
+                ) {
+                    return false;
+                }
+
+                const originalSetActionHandler = descriptor.value;
+
+                Object.defineProperty(
+                    prototype,
+                    "setActionHandler",
+                    {
+                        configurable: true,
+                        enumerable: descriptor.enumerable,
+                        writable: true,
+
+                        value: function(action, handler) {
+
+                            // Never allow the webpage to restore
+                            // time-based skip controls.
+                            if (
+                                action === "seekbackward" ||
+                                action === "seekforward"
+                            ) {
+                                return originalSetActionHandler.call(
+                                    this,
+                                    action,
+                                    null
+                                );
+                            }
+
+                            // Keep Next and Previous connected
+                            // to our YouTube navigation functions.
+                            if (action === "previoustrack") {
+                                handler = () => {
+                                    navigatePlaylist("previous");
+                                };
+                            }
+
+                            if (action === "nexttrack") {
+                                handler = () => {
+                                    navigatePlaylist("next");
+                                };
+                            }
+
+                            return originalSetActionHandler.call(
+                                this,
+                                action,
+                                handler
+                            );
+                        }
+                    }
+                );
+
+                mediaSessionPatchInstalled = true;
+
+                installMediaSessionActions();
+
+                return true;
+
+            } catch (error) {
+
+                console.log(
+                    "Could not patch Media Session API:",
+                    error
+                );
+
+                // Try direct registration even if prototype
+                // modification is not permitted.
+                installMediaSessionActions();
+
+                return false;
+            }
+        }
+
+        // --------------------------------------------------
+        // Send video metadata to Swift
+        // --------------------------------------------------
 
         function postState() {
 
@@ -241,7 +519,7 @@ enum YouTubeMediaBridgeScript {
                     videoData?.video_id ||
                     "";
 
-                const state = {
+                handler.postMessage({
 
                     videoID: videoID,
 
@@ -264,67 +542,30 @@ enum YouTubeMediaBridgeScript {
 
                     queueIndex: navigation.index,
 
-                    queueCount: navigation.count
-                };
+                    queueCount: navigation.count,
 
-                handler.postMessage(state);
+                    mediaSessionSupported:
+                        Boolean(navigator.mediaSession),
+
+                    mediaSessionActionsInstalled:
+                        mediaSessionActionsInstalled,
+
+                    mediaSessionPatchInstalled:
+                        mediaSessionPatchInstalled
+                });
 
             } catch (error) {
-                console.log("Media bridge error:", error);
+
+                console.log(
+                    "Media state reporting error:",
+                    error
+                );
             }
         }
 
-        function navigatePlaylist(direction) {
-
-            const player = getPlayer();
-
-            if (player) {
-
-                const method = direction === "next"
-                    ? "nextVideo"
-                    : "previousVideo";
-
-                if (typeof player[method] === "function") {
-                    player[method]();
-                    setTimeout(postState, 800);
-                    return true;
-                }
-            }
-
-            const button = getMobileButton(direction);
-
-            if (button) {
-                button.click();
-                setTimeout(postState, 800);
-                return true;
-            }
-
-            const playlist = getPlaylistPosition();
-
-            if (playlist) {
-
-                const nextIndex = direction === "next"
-                    ? playlist.index + 1
-                    : playlist.index - 1;
-
-                if (
-                    nextIndex >= 0 &&
-                    nextIndex < playlist.count
-                ) {
-
-                    const nextUrl = new URL(
-                        playlist.links[nextIndex].href,
-                        location.href
-                    );
-
-                    location.assign(nextUrl.href);
-                    return true;
-                }
-            }
-
-            console.log("No available playlist action:", direction);
-            return false;
-        }
+        // --------------------------------------------------
+        // Commands from native Swift
+        // --------------------------------------------------
 
         function performAction(action) {
 
@@ -336,31 +577,38 @@ enum YouTubeMediaBridgeScript {
                 switch (action) {
 
                     case "play":
+
                         if (typeof player?.playVideo === "function") {
                             player.playVideo();
                         } else {
                             video?.play();
                         }
+
                         break;
 
                     case "pause":
+
                         if (typeof player?.pauseVideo === "function") {
                             player.pauseVideo();
                         } else {
                             video?.pause();
                         }
+
                         break;
 
                     case "toggle":
+
                         if (video) {
                             video.paused
                                 ? video.play()
                                 : video.pause();
                         }
+
                         break;
 
                     case "next":
                     case "previous":
+
                         navigatePlaylist(action);
                         return;
                 }
@@ -368,17 +616,30 @@ enum YouTubeMediaBridgeScript {
                 setTimeout(postState, 500);
 
             } catch (error) {
-                console.log("Media command failed:", error);
+
+                console.log(
+                    "Media command failed:",
+                    error
+                );
             }
         }
 
         window.__youtubeFreedomRemote = {
+
             play: () => performAction("play"),
+
             pause: () => performAction("pause"),
+
             toggle: () => performAction("toggle"),
+
             next: () => performAction("next"),
+
             previous: () => performAction("previous")
         };
+
+        // --------------------------------------------------
+        // Video listeners
+        // --------------------------------------------------
 
         function attachVideoListeners() {
 
@@ -392,37 +653,80 @@ enum YouTubeMediaBridgeScript {
 
             [
                 "play",
+                "playing",
                 "pause",
                 "ended",
                 "loadedmetadata",
                 "durationchange",
                 "seeked"
             ].forEach(eventName => {
-                video.addEventListener(eventName, postState);
+
+                video.addEventListener(
+                    eventName,
+                    function() {
+
+                        if (
+                            eventName === "play" ||
+                            eventName === "playing"
+                        ) {
+                            patchMediaSessionAPI();
+                            installMediaSessionActions();
+                        }
+
+                        postState();
+                    }
+                );
             });
 
-            video.addEventListener("timeupdate", postState);
+            video.addEventListener(
+                "timeupdate",
+                postState
+            );
         }
+
+        // --------------------------------------------------
+        // Initialise
+        // --------------------------------------------------
+
+        patchMediaSessionAPI();
+        installMediaSessionActions();
 
         attachVideoListeners();
         postState();
 
         new MutationObserver(() => {
+
+            patchMediaSessionAPI();
+            installMediaSessionActions();
+
             attachVideoListeners();
             postState();
+
         }).observe(document.documentElement, {
+
             childList: true,
             subtree: true
         });
 
+        // Reapply after YouTube changes its player or
+        // registers new media-session actions.
         setInterval(() => {
+
+            patchMediaSessionAPI();
+            installMediaSessionActions();
+
             attachVideoListeners();
             postState();
-        }, 2000);
+
+        }, 1500);
 
         document.addEventListener(
             "yt-navigate-finish",
-            postState
+            () => {
+                patchMediaSessionAPI();
+                installMediaSessionActions();
+                postState();
+            }
         );
 
     })();
