@@ -13,17 +13,14 @@ final class MediaRemoteCommandManager: NSObject,
 
     static let shared = MediaRemoteCommandManager()
 
-    // Unique identity for this browser's media session.
     let id = "com.rakesh9502.youtube-freedom-browser"
 
-    // WebView is not part of the observable media state.
     @ObservationIgnored
     weak var webView: WKWebView?
 
     @ObservationIgnored
     private var session: MediaSession<MediaRemoteCommandManager>?
 
-    // Media information received from YouTube.
     var videoID = ""
     var videoTitle = "YouTube"
     var duration: TimeInterval = 0
@@ -33,11 +30,14 @@ final class MediaRemoteCommandManager: NSObject,
     var hasNext = false
     var hasPrevious = false
 
+    // Diagnostic information for our next test.
+    var bridgeStatus = "Waiting for YouTube"
+    var sessionStatus = "Not started"
+    var systemPrimaryStatus = "Not checked"
+
     private override init() {
         super.init()
     }
-
-    // MARK: - Now Playing content
 
     var content: (any MediaContentRepresentable)? {
 
@@ -55,8 +55,6 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Playback state
-
     var playbackSnapshot: MediaPlaybackSnapshot? {
 
         guard duration > 0 else {
@@ -64,15 +62,11 @@ final class MediaRemoteCommandManager: NSObject,
         }
 
         return MediaPlaybackSnapshot(
-            state: isPlaying
-                ? .playing(rate: 1.0)
-                : .paused,
+            state: isPlaying ? .playing(rate: 1.0) : .paused,
             elapsedTime: currentTime,
             timestamp: .now
         )
     }
-
-    // MARK: - Lock-screen commands
 
     var commands: [MediaCommand] {
 
@@ -95,24 +89,18 @@ final class MediaRemoteCommandManager: NSObject,
             .next { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("next")
-            }
-            .enabled(hasNext),
+            },
 
             .previous { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("previous")
             }
-            .enabled(hasPrevious)
         ]
     }
-
-    // MARK: - WebView connection
 
     func attach(to webView: WKWebView) {
         self.webView = webView
     }
-
-    // MARK: - Receive JavaScript messages
 
     func userContentController(
         _ userContentController: WKUserContentController,
@@ -167,18 +155,20 @@ final class MediaRemoteCommandManager: NSObject,
             hasPrevious = value
         }
 
+        bridgeStatus = "Connected: \(videoTitle)"
+
         if duration > 0 {
             activateSessionIfNeeded()
         }
     }
-
-    // MARK: - Create the native Now Playing session
 
     private func activateSessionIfNeeded() {
 
         guard session == nil else {
             return
         }
+
+        sessionStatus = "Creating Now Playing session"
 
         let newSession = MediaSession(self)
         session = newSession
@@ -188,21 +178,34 @@ final class MediaRemoteCommandManager: NSObject,
             do {
                 try await newSession.requestToBecomeSystemPrimary()
 
-                print("YouTube Now Playing session activated")
+                systemPrimaryStatus =
+                    newSession.isSystemPrimary ? "YES" : "NO"
+
+                sessionStatus = "System primary request completed"
+
+                print("NOW PLAYING: \(sessionStatus)")
+                print("SYSTEM PRIMARY: \(systemPrimaryStatus)")
 
             } catch {
-                print("Now Playing activation failed: \(error)")
+
+                sessionStatus = "ACTIVATION FAILED: \(error.localizedDescription)"
+                systemPrimaryStatus = "NO"
+
+                print("NOW PLAYING ERROR: \(error)")
             }
         }
     }
 
-    // MARK: - Send commands to YouTube
-
     private func sendCommand(_ command: String) async throws {
 
         guard let webView else {
-            print("YouTube WebView is unavailable")
-            return
+            throw NSError(
+                domain: "YouTubeFreedomBrowser",
+                code: 1,
+                userInfo: [
+                    NSLocalizedDescriptionKey: "WebView is unavailable"
+                ]
+            )
         }
 
         let script = """
@@ -211,8 +214,6 @@ final class MediaRemoteCommandManager: NSObject,
             typeof window.__youtubeFreedomRemote.\(command) === "function"
         ) {
             window.__youtubeFreedomRemote.\(command)();
-        } else {
-            console.log("YouTube command unavailable: \(command)");
         }
         """
 

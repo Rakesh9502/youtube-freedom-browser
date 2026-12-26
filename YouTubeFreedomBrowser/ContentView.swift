@@ -1,19 +1,18 @@
 
 import SwiftUI
 import WebKit
+import Observation
 
 struct ContentView: View {
 
-    @Environment(\.scenePhase) private var scenePhase
-
     @State private var address = "https://m.youtube.com"
     @State private var webView: WKWebView?
-    @State private var playbackStatus = "Not checked"
 
     var body: some View {
 
         VStack(spacing: 0) {
 
+            // Address bar
             HStack {
                 TextField("Enter website", text: $address)
                     .keyboardType(.URL)
@@ -33,12 +32,18 @@ struct ContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .padding(8)
 
+            // Browser
             YouTubeWebView(webView: $webView)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            Text("Playback status: \(playbackStatus)")
-                .font(.caption)
-                .padding(5)
+            // Now Playing diagnostics
+            if #available(iOS 27.0, *) {
+                MediaDiagnosticsPanel(
+                    manager: MediaRemoteCommandManager.shared
+                )
+            }
 
+            // Navigation toolbar
             HStack {
 
                 Button {
@@ -75,12 +80,6 @@ struct ContentView: View {
             .font(.title3)
             .padding()
         }
-        .onChange(of: scenePhase) { newPhase in
-
-            if newPhase == .active {
-                checkPlayback()
-            }
-        }
     }
 
     private func openWebsite() {
@@ -101,29 +100,45 @@ struct ContentView: View {
             webView.load(URLRequest(url: url))
         }
     }
+}
 
-    private func checkPlayback() {
+@available(iOS 27.0, *)
+private struct MediaDiagnosticsPanel: View {
 
-        guard let webView = webView else { return }
+    @Bindable var manager: MediaRemoteCommandManager
 
-        webView.requestMediaPlaybackState { state in
+    var body: some View {
 
-            DispatchQueue.main.async {
+        VStack(alignment: .leading, spacing: 5) {
 
-                switch state {
-                case .playing:
-                    playbackStatus = "PLAYING"
+            Text("MEDIA SESSION DIAGNOSTICS")
+                .font(.caption)
+                .fontWeight(.bold)
 
-                case .paused:
-                    playbackStatus = "PAUSED"
+            Text("Bridge: \(manager.bridgeStatus)")
+                .font(.caption)
 
-                case .suspended:
-                    playbackStatus = "SUSPENDED"
+            Text("Session: \(manager.sessionStatus)")
+                .font(.caption)
 
-                @unknown default:
-                    playbackStatus = "UNKNOWN"
-                }
-            }
+            Text("System Primary: \(manager.systemPrimaryStatus)")
+                .font(.caption)
+
+            Text("Video: \(manager.videoTitle)")
+                .font(.caption)
+                .lineLimit(1)
+
+            Text("Video ID: \(manager.videoID)")
+                .font(.caption2)
+                .lineLimit(1)
+
+            Text(
+                "Previous: \(manager.hasPrevious ? "YES" : "NO")  |  Next: \(manager.hasNext ? "YES" : "NO")"
+            )
+            .font(.caption)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(Color.gray.opacity(0.15))
     }
 }
