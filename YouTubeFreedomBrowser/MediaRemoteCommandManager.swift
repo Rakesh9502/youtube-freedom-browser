@@ -32,7 +32,6 @@ final class MediaRemoteCommandManager: NSObject,
     var hasNext = false
     var hasPrevious = false
 
-    // Diagnostics
     var bridgeStatus = "Waiting for YouTube"
     var sessionStatus = "Not started"
     var systemPrimaryStatus = "Not requested"
@@ -42,13 +41,8 @@ final class MediaRemoteCommandManager: NSObject,
         super.init()
     }
 
-    // MARK: - Now Playing content
-
     var content: (any MediaContentRepresentable)? {
-
-        guard duration > 0 else {
-            return nil
-        }
+        guard duration > 0 else { return nil }
 
         return GenericContent(
             id: videoID.isEmpty ? videoTitle : videoID,
@@ -60,13 +54,8 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Playback state
-
     var playbackSnapshot: MediaPlaybackSnapshot? {
-
-        guard duration > 0 else {
-            return nil
-        }
+        guard duration > 0 else { return nil }
 
         return MediaPlaybackSnapshot(
             state: isPlaying ? .playing(rate: 1.0) : .paused,
@@ -75,31 +64,24 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Lock Screen commands
-
     var commands: [MediaCommand] {
-
         [
             .play { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("play")
             },
-
             .pause { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("pause")
             },
-
             .togglePlayPause { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("toggle")
             },
-
             .next { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("next")
             },
-
             .previous { [weak self] in
                 guard let self else { return }
                 try await self.sendCommand("previous")
@@ -107,19 +89,14 @@ final class MediaRemoteCommandManager: NSObject,
         ]
     }
 
-    // MARK: - WebView connection
-
     func attach(to webView: WKWebView) {
         self.webView = webView
     }
-
-    // MARK: - JavaScript messages
 
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-
         guard message.name == "mediaBridge",
               message.frameInfo.isMainFrame,
               let data = message.body as? [String: Any] else {
@@ -143,8 +120,7 @@ final class MediaRemoteCommandManager: NSObject,
             videoID = value
         }
 
-        if let value = data["title"] as? String,
-           !value.isEmpty {
+        if let value = data["title"] as? String, !value.isEmpty {
             videoTitle = value
         }
 
@@ -175,13 +151,11 @@ final class MediaRemoteCommandManager: NSObject,
         }
     }
 
-    // MARK: - Activate Now Playing session
+    // MARK: - Application-primary activation
 
     private func activateSessionIfNeeded() {
 
-        guard session == nil else {
-            return
-        }
+        guard session == nil else { return }
 
         guard UIApplication.shared.applicationState == .active else {
             sessionStatus = "Waiting for foreground"
@@ -197,7 +171,6 @@ final class MediaRemoteCommandManager: NSObject,
         Task { @MainActor in
 
             do {
-
                 let audioSession = AVAudioSession.sharedInstance()
 
                 try audioSession.setCategory(
@@ -207,7 +180,20 @@ final class MediaRemoteCommandManager: NSObject,
 
                 try audioSession.setActive(true)
 
-                activationStage = "Registering application primary"
+                activationStage = "Checking eligibility"
+
+                guard newSession.canBecomeApplicationPrimary else {
+                    throw NSError(
+                        domain: "YouTubeFreedomBrowser",
+                        code: 10,
+                        userInfo: [
+                            NSLocalizedDescriptionKey:
+                                "Session cannot become application primary."
+                        ]
+                    )
+                }
+
+                activationStage = "Requesting application primary"
 
                 try await newSession.requestToBecomeApplicationPrimary()
 
@@ -217,39 +203,37 @@ final class MediaRemoteCommandManager: NSObject,
                         code: 11,
                         userInfo: [
                             NSLocalizedDescriptionKey:
-                                "Application primary was not confirmed."
+                                "Application primary status was not confirmed."
                         ]
                     )
                 }
 
-                activationStage = "Requesting system primary"
-
-                try await newSession.requestToBecomeSystemPrimary()
-
-                systemPrimaryStatus =
-                    newSession.isSystemPrimary ? "YES" : "NO"
-
+                activationStage = "Application primary confirmed"
                 sessionStatus = "Now Playing successfully activated"
+                systemPrimaryStatus = "Not requested (local playback)"
 
-                activationStage = "Completed"
-
-                print("Application Primary: YES")
-                print("System Primary: \(systemPrimaryStatus)")
+                print("Now Playing application session activated.")
 
             } catch {
 
+                let nsError = error as NSError
+
+                activationStage = "FAILED at: \(activationStage)"
+
                 sessionStatus =
-                    "ACTIVATION FAILED: \(error.localizedDescription)"
+                    "\(nsError.domain), code \(nsError.code): \(nsError.localizedDescription)"
 
-                systemPrimaryStatus = "NO"
+                systemPrimaryStatus = "Not activated"
 
-                print("Activation failed at: \(activationStage)")
-                print("Error: \(error)")
+                print("Now Playing error: \(String(reflecting: error))")
+                print("Error domain: \(nsError.domain)")
+                print("Error code: \(nsError.code)")
+                print("Error details: \(nsError.userInfo)")
             }
         }
     }
 
-    // MARK: - Send commands to YouTube
+    // MARK: - YouTube commands
 
     private func sendCommand(_ command: String) async throws {
 
@@ -276,3 +260,4 @@ final class MediaRemoteCommandManager: NSObject,
         _ = try await webView.evaluateJavaScript(script)
     }
 }
+
