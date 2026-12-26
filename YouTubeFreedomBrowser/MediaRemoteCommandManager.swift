@@ -1,5 +1,6 @@
 
 import Foundation
+import UIKit
 import WebKit
 import NowPlaying
 import Observation
@@ -31,16 +32,17 @@ final class MediaRemoteCommandManager: NSObject,
     var hasNext = false
     var hasPrevious = false
 
-    // Diagnostic information
+    // Visible diagnostics
     var bridgeStatus = "Waiting for YouTube"
     var sessionStatus = "Not started"
-    var systemPrimaryStatus = "Not checked"
+    var systemPrimaryStatus = "Not requested"
+    var activationStage = "Waiting"
 
     private override init() {
         super.init()
     }
 
-    // MARK: - Now Playing content
+    // MARK: - Media content
 
     var content: (any MediaContentRepresentable)? {
 
@@ -58,7 +60,7 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Playback state
+    // MARK: - Playback snapshot
 
     var playbackSnapshot: MediaPlaybackSnapshot? {
 
@@ -67,15 +69,13 @@ final class MediaRemoteCommandManager: NSObject,
         }
 
         return MediaPlaybackSnapshot(
-            state: isPlaying
-                ? .playing(rate: 1.0)
-                : .paused,
+            state: isPlaying ? .playing(rate: 1.0) : .paused,
             elapsedTime: currentTime,
             timestamp: .now
         )
     }
 
-    // MARK: - Lock Screen commands
+    // MARK: - Native commands
 
     var commands: [MediaCommand] {
 
@@ -107,7 +107,7 @@ final class MediaRemoteCommandManager: NSObject,
         ]
     }
 
-    // MARK: - WebView connection
+    // MARK: - WebView
 
     func attach(to webView: WKWebView) {
         self.webView = webView
@@ -175,7 +175,7 @@ final class MediaRemoteCommandManager: NSObject,
         }
     }
 
-    // MARK: - Activate Now Playing session
+    // MARK: - Activate local Now Playing session
 
     private func activateSessionIfNeeded() {
 
@@ -183,7 +183,13 @@ final class MediaRemoteCommandManager: NSObject,
             return
         }
 
-        sessionStatus = "Creating Now Playing session"
+        guard UIApplication.shared.applicationState == .active else {
+            sessionStatus = "Waiting for app to become active"
+            return
+        }
+
+        sessionStatus = "Creating local media session"
+        activationStage = "Preparing audio"
 
         let newSession = MediaSession(self)
         session = newSession
@@ -192,7 +198,7 @@ final class MediaRemoteCommandManager: NSObject,
 
             do {
 
-                // Ensure the native audio session is configured first.
+                // Configure native playback audio.
                 let audioSession = AVAudioSession.sharedInstance()
 
                 try audioSession.setCategory(
@@ -202,33 +208,48 @@ final class MediaRemoteCommandManager: NSObject,
 
                 try audioSession.setActive(true)
 
-                // First: become the application's primary session.
-                try await newSession.requestToBecomeApplicationPrimary()
+                activationStage = "Checking session eligibility"
 
                 print(
-                    "Application Primary: \(newSession.isApplicationPrimary)"
+                    "Can become application primary: \(newSession.canBecomeApplicationPrimary)"
                 )
 
-                guard newSession.isApplicationPrimary else {
+                guard newSession.canBecomeApplicationPrimary else {
                     throw NSError(
                         domain: "YouTubeFreedomBrowser",
-                        code: 2,
+                        code: 10,
                         userInfo: [
                             NSLocalizedDescriptionKey:
-                                "Application Primary activation was not confirmed."
+                                "Media session cannot become application primary."
                         ]
                     )
                 }
 
-                // Second: request system Lock Screen priority.
-                try await newSession.requestToBecomeSystemPrimary()
+                // This is the required local-session publishing request.
+                activationStage = "Requesting application primary"
+
+                try await newSession.requestToBecomeApplicationPrimary()
+
+                guard newSession.isApplicationPrimary else {
+                    throw NSError(
+                        domain: "YouTubeFreedomBrowser",
+                        code: 11,
+                        userInfo: [
+                            NSLocalizedDescriptionKey:
+                                "Application primary status was not confirmed."
+                        ]
+                    )
+                }
+
+                activationStage = "Application primary confirmed"
+
+                sessionStatus = "Now Playing successfully activated"
 
                 systemPrimaryStatus =
-                    newSession.isSystemPrimary ? "YES" : "NO"
+                    newSession.isSystemPrimary ? "YES" : "Not requested"
 
-                sessionStatus = "Now Playing activation completed"
-
-                print("Now Playing activation completed")
+                print("NOW PLAYING ACTIVATED")
+                print("Application Primary: YES")
                 print("System Primary: \(systemPrimaryStatus)")
 
             } catch {
@@ -236,9 +257,11 @@ final class MediaRemoteCommandManager: NSObject,
                 sessionStatus =
                     "ACTIVATION FAILED: \(error.localizedDescription)"
 
-                systemPrimaryStatus = "NO"
+                systemPrimaryStatus = "Not activated"
 
-                print("Now Playing activation error: \(error)")
+                print("NOW PLAYING ACTIVATION FAILED")
+                print("Failed stage: \(activationStage)")
+                print("Error: \(error)")
             }
         }
     }
@@ -264,8 +287,6 @@ final class MediaRemoteCommandManager: NSObject,
             typeof window.__youtubeFreedomRemote.\(command) === "function"
         ) {
             window.__youtubeFreedomRemote.\(command)();
-        } else {
-            console.log("YouTube command unavailable: \(command)");
         }
         """
 
