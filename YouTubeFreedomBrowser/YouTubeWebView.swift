@@ -10,26 +10,43 @@ struct YouTubeWebView: UIViewRepresentable {
 
         let configuration = WKWebViewConfiguration()
 
-        // Enable inline video and Picture-in-Picture.
+        // Video playback settings.
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
-        // Inject Brave-style media backgrounding script.
+        // JavaScript communication and injection.
         let contentController = WKUserContentController()
 
-        let mediaBackgroundingScript = WKUserScript(
+        // Connect JavaScript messages to native iOS.
+        contentController.add(
+            MediaRemoteCommandManager.shared,
+            name: "mediaBridge"
+        )
+
+        // Brave-style background playback script.
+        let backgroundScript = WKUserScript(
             source: MediaBackgroundingScript.source,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false,
             in: .page
         )
 
-        contentController.addUserScript(mediaBackgroundingScript)
+        contentController.addUserScript(backgroundScript)
+
+        // YouTube media controls bridge.
+        let mediaBridgeScript = WKUserScript(
+            source: YouTubeMediaBridgeScript.source,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .page
+        )
+
+        contentController.addUserScript(mediaBridgeScript)
 
         configuration.userContentController = contentController
 
-        // Create the browser.
+        // Create browser.
         let view = WKWebView(
             frame: .zero,
             configuration: configuration
@@ -37,9 +54,12 @@ struct YouTubeWebView: UIViewRepresentable {
 
         view.allowsBackForwardNavigationGestures = true
 
+        // Attach native media command manager.
+        MediaRemoteCommandManager.shared.attach(to: view)
+
         webView = view
 
-        // Open YouTube mobile website.
+        // Load YouTube mobile website.
         if let url = URL(string: "https://m.youtube.com") {
             view.load(URLRequest(url: url))
         }
