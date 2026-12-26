@@ -3,6 +3,7 @@ import Foundation
 import WebKit
 import NowPlaying
 import Observation
+import AVFAudio
 
 @available(iOS 27.0, *)
 @Observable
@@ -30,7 +31,7 @@ final class MediaRemoteCommandManager: NSObject,
     var hasNext = false
     var hasPrevious = false
 
-    // Diagnostic information for our next test.
+    // Diagnostic information
     var bridgeStatus = "Waiting for YouTube"
     var sessionStatus = "Not started"
     var systemPrimaryStatus = "Not checked"
@@ -38,6 +39,8 @@ final class MediaRemoteCommandManager: NSObject,
     private override init() {
         super.init()
     }
+
+    // MARK: - Now Playing content
 
     var content: (any MediaContentRepresentable)? {
 
@@ -55,6 +58,8 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
+    // MARK: - Playback state
+
     var playbackSnapshot: MediaPlaybackSnapshot? {
 
         guard duration > 0 else {
@@ -62,11 +67,15 @@ final class MediaRemoteCommandManager: NSObject,
         }
 
         return MediaPlaybackSnapshot(
-            state: isPlaying ? .playing(rate: 1.0) : .paused,
+            state: isPlaying
+                ? .playing(rate: 1.0)
+                : .paused,
             elapsedTime: currentTime,
             timestamp: .now
         )
     }
+
+    // MARK: - Lock Screen commands
 
     var commands: [MediaCommand] {
 
@@ -98,9 +107,13 @@ final class MediaRemoteCommandManager: NSObject,
         ]
     }
 
+    // MARK: - WebView connection
+
     func attach(to webView: WKWebView) {
         self.webView = webView
     }
+
+    // MARK: - JavaScript messages
 
     func userContentController(
         _ userContentController: WKUserContentController,
@@ -162,6 +175,8 @@ final class MediaRemoteCommandManager: NSObject,
         }
     }
 
+    // MARK: - Activate Now Playing session
+
     private func activateSessionIfNeeded() {
 
         guard session == nil else {
@@ -176,25 +191,59 @@ final class MediaRemoteCommandManager: NSObject,
         Task { @MainActor in
 
             do {
+
+                // Ensure the native audio session is configured first.
+                let audioSession = AVAudioSession.sharedInstance()
+
+                try audioSession.setCategory(
+                    .playback,
+                    mode: .moviePlayback
+                )
+
+                try audioSession.setActive(true)
+
+                // First: become the application's primary session.
+                try await newSession.requestToBecomeApplicationPrimary()
+
+                print(
+                    "Application Primary: \(newSession.isApplicationPrimary)"
+                )
+
+                guard newSession.isApplicationPrimary else {
+                    throw NSError(
+                        domain: "YouTubeFreedomBrowser",
+                        code: 2,
+                        userInfo: [
+                            NSLocalizedDescriptionKey:
+                                "Application Primary activation was not confirmed."
+                        ]
+                    )
+                }
+
+                // Second: request system Lock Screen priority.
                 try await newSession.requestToBecomeSystemPrimary()
 
                 systemPrimaryStatus =
                     newSession.isSystemPrimary ? "YES" : "NO"
 
-                sessionStatus = "System primary request completed"
+                sessionStatus = "Now Playing activation completed"
 
-                print("NOW PLAYING: \(sessionStatus)")
-                print("SYSTEM PRIMARY: \(systemPrimaryStatus)")
+                print("Now Playing activation completed")
+                print("System Primary: \(systemPrimaryStatus)")
 
             } catch {
 
-                sessionStatus = "ACTIVATION FAILED: \(error.localizedDescription)"
+                sessionStatus =
+                    "ACTIVATION FAILED: \(error.localizedDescription)"
+
                 systemPrimaryStatus = "NO"
 
-                print("NOW PLAYING ERROR: \(error)")
+                print("Now Playing activation error: \(error)")
             }
         }
     }
+
+    // MARK: - Send commands to YouTube
 
     private func sendCommand(_ command: String) async throws {
 
@@ -203,7 +252,8 @@ final class MediaRemoteCommandManager: NSObject,
                 domain: "YouTubeFreedomBrowser",
                 code: 1,
                 userInfo: [
-                    NSLocalizedDescriptionKey: "WebView is unavailable"
+                    NSLocalizedDescriptionKey:
+                        "YouTube WebView is unavailable."
                 ]
             )
         }
@@ -214,6 +264,8 @@ final class MediaRemoteCommandManager: NSObject,
             typeof window.__youtubeFreedomRemote.\(command) === "function"
         ) {
             window.__youtubeFreedomRemote.\(command)();
+        } else {
+            console.log("YouTube command unavailable: \(command)");
         }
         """
 
