@@ -32,7 +32,7 @@ final class MediaRemoteCommandManager: NSObject,
     var hasNext = false
     var hasPrevious = false
 
-    // Visible diagnostics
+    // Diagnostics
     var bridgeStatus = "Waiting for YouTube"
     var sessionStatus = "Not started"
     var systemPrimaryStatus = "Not requested"
@@ -42,7 +42,7 @@ final class MediaRemoteCommandManager: NSObject,
         super.init()
     }
 
-    // MARK: - Media content
+    // MARK: - Now Playing content
 
     var content: (any MediaContentRepresentable)? {
 
@@ -60,7 +60,7 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Playback snapshot
+    // MARK: - Playback state
 
     var playbackSnapshot: MediaPlaybackSnapshot? {
 
@@ -75,7 +75,7 @@ final class MediaRemoteCommandManager: NSObject,
         )
     }
 
-    // MARK: - Native commands
+    // MARK: - Lock Screen commands
 
     var commands: [MediaCommand] {
 
@@ -107,7 +107,7 @@ final class MediaRemoteCommandManager: NSObject,
         ]
     }
 
-    // MARK: - WebView
+    // MARK: - WebView connection
 
     func attach(to webView: WKWebView) {
         self.webView = webView
@@ -175,7 +175,7 @@ final class MediaRemoteCommandManager: NSObject,
         }
     }
 
-    // MARK: - Activate local Now Playing session
+    // MARK: - Activate Now Playing session
 
     private func activateSessionIfNeeded() {
 
@@ -184,11 +184,11 @@ final class MediaRemoteCommandManager: NSObject,
         }
 
         guard UIApplication.shared.applicationState == .active else {
-            sessionStatus = "Waiting for app to become active"
+            sessionStatus = "Waiting for foreground"
             return
         }
 
-        sessionStatus = "Creating local media session"
+        sessionStatus = "Creating media session"
         activationStage = "Preparing audio"
 
         let newSession = MediaSession(self)
@@ -198,7 +198,6 @@ final class MediaRemoteCommandManager: NSObject,
 
             do {
 
-                // Configure native playback audio.
                 let audioSession = AVAudioSession.sharedInstance()
 
                 try audioSession.setCategory(
@@ -208,25 +207,7 @@ final class MediaRemoteCommandManager: NSObject,
 
                 try audioSession.setActive(true)
 
-                activationStage = "Checking session eligibility"
-
-                print(
-                    "Can become application primary: \(newSession.canBecomeApplicationPrimary)"
-                )
-
-                guard newSession.canBecomeApplicationPrimary else {
-                    throw NSError(
-                        domain: "YouTubeFreedomBrowser",
-                        code: 10,
-                        userInfo: [
-                            NSLocalizedDescriptionKey:
-                                "Media session cannot become application primary."
-                        ]
-                    )
-                }
-
-                // This is the required local-session publishing request.
-                activationStage = "Requesting application primary"
+                activationStage = "Registering application primary"
 
                 try await newSession.requestToBecomeApplicationPrimary()
 
@@ -236,19 +217,22 @@ final class MediaRemoteCommandManager: NSObject,
                         code: 11,
                         userInfo: [
                             NSLocalizedDescriptionKey:
-                                "Application primary status was not confirmed."
+                                "Application primary was not confirmed."
                         ]
                     )
                 }
 
-                activationStage = "Application primary confirmed"
+                activationStage = "Requesting system primary"
+
+                try await newSession.requestToBecomeSystemPrimary()
+
+                systemPrimaryStatus =
+                    newSession.isSystemPrimary ? "YES" : "NO"
 
                 sessionStatus = "Now Playing successfully activated"
 
-                systemPrimaryStatus =
-                    newSession.isSystemPrimary ? "YES" : "Not requested"
+                activationStage = "Completed"
 
-                print("NOW PLAYING ACTIVATED")
                 print("Application Primary: YES")
                 print("System Primary: \(systemPrimaryStatus)")
 
@@ -257,10 +241,9 @@ final class MediaRemoteCommandManager: NSObject,
                 sessionStatus =
                     "ACTIVATION FAILED: \(error.localizedDescription)"
 
-                systemPrimaryStatus = "Not activated"
+                systemPrimaryStatus = "NO"
 
-                print("NOW PLAYING ACTIVATION FAILED")
-                print("Failed stage: \(activationStage)")
+                print("Activation failed at: \(activationStage)")
                 print("Error: \(error)")
             }
         }
