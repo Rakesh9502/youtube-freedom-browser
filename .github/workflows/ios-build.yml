@@ -9,11 +9,16 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: xcode-27
 
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+
+      - name: Verify Xcode version
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
 
       - name: Install XcodeGen
         run: brew install xcodegen
