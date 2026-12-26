@@ -14,20 +14,15 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
     private var currentTime: Double = 0
     private var isPlaying = false
 
-    private var hasNext = false
-    private var hasPrevious = false
-
     private override init() {
         super.init()
         configureRemoteCommands()
     }
 
-    // Connect the native media controls to our browser.
     func attach(to webView: WKWebView) {
         self.webView = webView
     }
 
-    // Receive video information from JavaScript.
     func userContentController(
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
@@ -64,19 +59,10 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
             isPlaying = value
         }
 
-        if let value = data["hasNext"] as? Bool {
-            hasNext = value
-        }
-
-        if let value = data["hasPrevious"] as? Bool {
-            hasPrevious = value
-        }
-
         updateNowPlayingInfo()
         updateCommandAvailability()
     }
 
-    // Configure Apple's lock-screen commands.
     private func configureRemoteCommands() {
 
         let center = MPRemoteCommandCenter.shared()
@@ -85,14 +71,14 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
         center.pauseCommand.isEnabled = true
         center.togglePlayPauseCommand.isEnabled = true
 
-        center.nextTrackCommand.isEnabled = false
-        center.previousTrackCommand.isEnabled = false
+        // Register track navigation commands.
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            self?.sendCommand("next") ?? .commandFailed
+        }
 
-        // Disable 10-second skip commands.
-        center.skipForwardCommand.isEnabled = false
-        center.skipBackwardCommand.isEnabled = false
-        center.seekForwardCommand.isEnabled = false
-        center.seekBackwardCommand.isEnabled = false
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            self?.sendCommand("previous") ?? .commandFailed
+        }
 
         center.playCommand.addTarget { [weak self] _ in
             self?.sendCommand("play") ?? .commandFailed
@@ -106,30 +92,27 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
             self?.sendCommand("toggle") ?? .commandFailed
         }
 
-        center.nextTrackCommand.addTarget { [weak self] _ in
-            self?.sendCommand("next") ?? .commandFailed
-        }
-
-        center.previousTrackCommand.addTarget { [weak self] _ in
-            self?.sendCommand("previous") ?? .commandFailed
-        }
+        updateCommandAvailability()
     }
 
-    // Show Next and Previous only when YouTube exposes those actions.
+    // Show track navigation whenever a video is available.
+    // Do not rely on YouTube's mobile page exposing desktop selectors.
     private func updateCommandAvailability() {
 
         let center = MPRemoteCommandCenter.shared()
 
-        center.nextTrackCommand.isEnabled = hasNext
-        center.previousTrackCommand.isEnabled = hasPrevious
+        let videoAvailable = duration > 0
 
+        center.nextTrackCommand.isEnabled = videoAvailable
+        center.previousTrackCommand.isEnabled = videoAvailable
+
+        // Disable seek and 10-second skip commands.
         center.skipForwardCommand.isEnabled = false
         center.skipBackwardCommand.isEnabled = false
         center.seekForwardCommand.isEnabled = false
         center.seekBackwardCommand.isEnabled = false
     }
 
-    // Send a command to the YouTube player.
     private func sendCommand(
         _ command: String
     ) -> MPRemoteCommandHandlerStatus {
@@ -154,7 +137,6 @@ final class MediaRemoteCommandManager: NSObject, WKScriptMessageHandler {
         return .success
     }
 
-    // Publish video information to the iPhone lock screen.
     private func updateNowPlayingInfo() {
 
         var info: [String: Any] = [

@@ -15,9 +15,7 @@ enum YouTubeMediaBridgeScript {
         window.__youtubeFreedomBridgeInstalled = true;
 
         function getPlayer() {
-            return document.getElementById("movie_player") ||
-                   document.querySelector("ytm-player") ||
-                   document.querySelector("ytd-player");
+            return document.getElementById("movie_player");
         }
 
         function getVideo() {
@@ -25,53 +23,196 @@ enum YouTubeMediaBridgeScript {
                    document.querySelector("video");
         }
 
-        function getButton(selectors) {
-            for (const selector of selectors) {
-                const element = document.querySelector(selector);
+        function isUsable(element) {
+            return element &&
+                   !element.disabled &&
+                   element.getAttribute("aria-disabled") !== "true" &&
+                   element.getClientRects().length > 0;
+        }
 
-                if (
-                    element &&
-                    !element.disabled &&
-                    element.getAttribute("aria-disabled") !== "true" &&
-                    !element.classList.contains("disabled")
-                ) {
-                    return element;
+        function getMobileButton(direction) {
+
+            const pattern = direction === "next"
+                ? /next|up next/i
+                : /previous|prev/i;
+
+            const selectors = [
+                ".player-controls-middle-core-buttons button",
+                ".player-controls-middle-core-buttons [role='button']",
+                ".player-middle-controls-prev-next-button",
+                ".ytp-next-button",
+                ".ytp-prev-button"
+            ];
+
+            for (const selector of selectors) {
+
+                const elements = document.querySelectorAll(selector);
+
+                for (const element of elements) {
+
+                    const label = [
+                        element.getAttribute("aria-label"),
+                        element.getAttribute("title"),
+                        element.innerText
+                    ].filter(Boolean).join(" ");
+
+                    if (
+                        pattern.test(label) &&
+                        isUsable(element)
+                    ) {
+                        return element;
+                    }
+                }
+            }
+
+            // Fallback for YouTube's mobile player control layout.
+            const container = document.querySelector(
+                ".player-controls-middle-core-buttons"
+            );
+
+            if (container) {
+
+                const children = Array.from(container.children);
+
+                const index = direction === "previous" ? 0 : 4;
+
+                if (children[index]) {
+
+                    const candidate =
+                        children[index].querySelector(
+                            "button, [role='button']"
+                        ) || children[index];
+
+                    if (isUsable(candidate)) {
+                        return candidate;
+                    }
                 }
             }
 
             return null;
         }
 
-        function getPlaylistState(player) {
-            try {
-                if (
-                    player &&
-                    typeof player.getPlaylist === "function"
-                ) {
-                    const playlist = player.getPlaylist();
+        function getPlaylistLinks() {
+
+            const selectors = [
+                "ytm-playlist-panel-renderer a[href*='/watch?v=']",
+                "ytm-playlist-video-renderer a[href*='/watch?v=']",
+                "ytm-playlist-panel-video-renderer a[href*='/watch?v=']",
+                ".playlist-items a[href*='/watch?v=']"
+            ];
+
+            const links = [];
+            const seen = new Set();
+
+            for (const selector of selectors) {
+
+                document.querySelectorAll(selector).forEach(anchor => {
+
+                    try {
+
+                        const url = new URL(anchor.href, location.href);
+                        const videoId = url.searchParams.get("v");
+
+                        if (videoId && !seen.has(videoId)) {
+                            seen.add(videoId);
+                            links.push(anchor);
+                        }
+
+                    } catch (_) {}
+                });
+            }
+
+            return links;
+        }
+
+        function getPlaylistPosition() {
+
+            const links = getPlaylistLinks();
+            const currentId =
+                new URL(location.href).searchParams.get("v");
+
+            if (!currentId || links.length === 0) {
+                return null;
+            }
+
+            const index = links.findIndex(anchor => {
+
+                try {
+                    return new URL(
+                        anchor.href,
+                        location.href
+                    ).searchParams.get("v") === currentId;
+                } catch (_) {
+                    return false;
+                }
+            });
+
+            if (index < 0) {
+                return null;
+            }
+
+            return {
+                links,
+                index,
+                count: links.length
+            };
+        }
+
+        function getNavigationAvailability() {
+
+            const playlist = getPlaylistPosition();
+
+            if (playlist) {
+                return {
+                    hasPrevious: playlist.index > 0,
+                    hasNext: playlist.index < playlist.count - 1,
+                    index: playlist.index,
+                    count: playlist.count
+                };
+            }
+
+            const player = getPlayer();
+
+            if (player &&
+                typeof player.getPlaylist === "function") {
+
+                try {
+
+                    const items = player.getPlaylist();
                     const index = player.getPlaylistIndex();
 
                     if (
-                        Array.isArray(playlist) &&
-                        playlist.length > 0 &&
+                        Array.isArray(items) &&
                         Number.isInteger(index) &&
-                        index >= 0
+                        items.length > 0
                     ) {
                         return {
-                            hasNext: index < playlist.length - 1,
-                            hasPrevious: index > 0
+                            hasPrevious: index > 0,
+                            hasNext: index < items.length - 1,
+                            index,
+                            count: items.length
                         };
                     }
-                }
-            } catch (error) {
-                console.log("Playlist information unavailable:", error);
+
+                } catch (_) {}
             }
 
-            return null;
+            return {
+                hasPrevious: Boolean(
+                    getMobileButton("previous")
+                ),
+                hasNext: Boolean(
+                    getMobileButton("next")
+                ),
+                index: 0,
+                count: 0
+            };
         }
 
         function postState() {
+
             try {
+
                 const handler =
                     window.webkit?.messageHandlers?.mediaBridge;
 
@@ -81,8 +222,6 @@ enum YouTubeMediaBridgeScript {
 
                 const player = getPlayer();
                 const video = getVideo();
-
-                const playlist = getPlaylistState(player);
 
                 const videoData =
                     player &&
@@ -100,44 +239,100 @@ enum YouTubeMediaBridgeScript {
                     player?.getCurrentTime?.() ||
                     0;
 
-                const playerState = player?.getPlayerState?.();
+                const playerState =
+                    player?.getPlayerState?.();
 
-                const isPlaying = video
-                    ? !video.paused && !video.ended
-                    : playerState === 1;
+                const navigation =
+                    getNavigationAvailability();
 
-                const nextButton = getButton([
-                    ".ytp-next-button",
-                    "button[aria-label='Next']",
-                    "button[title='Next']"
-                ]);
+                handler.postMessage({
 
-                const previousButton = getButton([
-                    ".ytp-prev-button",
-                    "button[aria-label='Previous']",
-                    "button[title='Previous']"
-                ]);
+                    title:
+                        videoData?.title ||
+                        document.title ||
+                        "YouTube",
 
-                const state = {
-                    title: videoData?.title || document.title || "YouTube",
                     duration: Number(duration) || 0,
+
                     currentTime: Number(currentTime) || 0,
-                    isPlaying: Boolean(isPlaying),
 
-                    hasNext: playlist
-                        ? playlist.hasNext
-                        : Boolean(nextButton),
+                    isPlaying: video
+                        ? !video.paused && !video.ended
+                        : playerState === 1,
 
-                    hasPrevious: playlist
-                        ? playlist.hasPrevious
-                        : Boolean(previousButton)
-                };
+                    hasNext: navigation.hasNext,
 
-                handler.postMessage(state);
+                    hasPrevious: navigation.hasPrevious,
+
+                    queueIndex: navigation.index,
+
+                    queueCount: navigation.count
+                });
 
             } catch (error) {
                 console.log("Media bridge error:", error);
             }
+        }
+
+        function navigatePlaylist(direction) {
+
+            const player = getPlayer();
+
+            // Use YouTube's player navigation API when available.
+            if (player) {
+
+                const method = direction === "next"
+                    ? "nextVideo"
+                    : "previousVideo";
+
+                if (typeof player[method] === "function") {
+
+                    player[method]();
+                    setTimeout(postState, 800);
+                    return true;
+                }
+            }
+
+            // Try YouTube's actual mobile or desktop navigation button.
+            const button = getMobileButton(direction);
+
+            if (button) {
+                button.click();
+                setTimeout(postState, 800);
+                return true;
+            }
+
+            // Finally, navigate through a visible playlist.
+            const playlist = getPlaylistPosition();
+
+            if (playlist) {
+
+                const nextIndex = direction === "next"
+                    ? playlist.index + 1
+                    : playlist.index - 1;
+
+                if (
+                    nextIndex >= 0 &&
+                    nextIndex < playlist.count
+                ) {
+
+                    const nextUrl =
+                        new URL(
+                            playlist.links[nextIndex].href,
+                            location.href
+                        );
+
+                    location.assign(nextUrl.href);
+                    return true;
+                }
+            }
+
+            console.log(
+                "No available playlist action:",
+                direction
+            );
+
+            return false;
         }
 
         function performAction(action) {
@@ -150,6 +345,7 @@ enum YouTubeMediaBridgeScript {
                 switch (action) {
 
                     case "play":
+
                         if (typeof player?.playVideo === "function") {
                             player.playVideo();
                         } else {
@@ -158,6 +354,7 @@ enum YouTubeMediaBridgeScript {
                         break;
 
                     case "pause":
+
                         if (typeof player?.pauseVideo === "function") {
                             player.pauseVideo();
                         } else {
@@ -166,36 +363,18 @@ enum YouTubeMediaBridgeScript {
                         break;
 
                     case "toggle":
+
                         if (video) {
-                            if (video.paused) {
-                                video.play();
-                            } else {
-                                video.pause();
-                            }
+                            video.paused
+                                ? video.play()
+                                : video.pause();
                         }
                         break;
 
                     case "next":
-                        if (typeof player?.nextVideo === "function") {
-                            player.nextVideo();
-                        } else {
-                            getButton([
-                                ".ytp-next-button",
-                                "button[aria-label='Next']"
-                            ])?.click();
-                        }
-                        break;
-
                     case "previous":
-                        if (typeof player?.previousVideo === "function") {
-                            player.previousVideo();
-                        } else {
-                            getButton([
-                                ".ytp-prev-button",
-                                "button[aria-label='Previous']"
-                            ])?.click();
-                        }
-                        break;
+                        navigatePlaylist(action);
+                        return;
                 }
 
                 setTimeout(postState, 500);
@@ -214,6 +393,7 @@ enum YouTubeMediaBridgeScript {
         };
 
         function attachVideoListeners() {
+
             const video = getVideo();
 
             if (!video || video.__freedomListenersAttached) {
@@ -233,30 +413,29 @@ enum YouTubeMediaBridgeScript {
                 video.addEventListener(eventName, postState);
             });
 
-            video.addEventListener("timeupdate", () => {
-                postState();
-            });
+            video.addEventListener("timeupdate", postState);
         }
 
         attachVideoListeners();
         postState();
 
-        const observer = new MutationObserver(() => {
+        new MutationObserver(() => {
             attachVideoListeners();
-        });
-
-        observer.observe(document.documentElement, {
+            postState();
+        }).observe(document.documentElement, {
             childList: true,
             subtree: true
         });
 
-        // Refresh Now Playing metadata and playlist information.
         setInterval(() => {
             attachVideoListeners();
             postState();
-        }, 1500);
+        }, 2000);
 
-        document.addEventListener("yt-navigate-finish", postState);
+        document.addEventListener(
+            "yt-navigate-finish",
+            postState
+        );
 
     })();
     """#
