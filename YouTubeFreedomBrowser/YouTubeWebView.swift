@@ -1,4 +1,3 @@
-
 import SwiftUI
 import WebKit
 
@@ -10,13 +9,14 @@ struct YouTubeWebView: UIViewRepresentable {
 
         let configuration = WKWebViewConfiguration()
 
+        // Preserve the playback features that are already working.
         configuration.allowsInlineMediaPlayback = true
         configuration.allowsPictureInPictureMediaPlayback = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
         let contentController = WKUserContentController()
 
-        // Register native Now Playing bridge on iOS 27+.
+        // Native Now Playing bridge (iOS 27+).
         if #available(iOS 27.0, *) {
             contentController.add(
                 MediaRemoteCommandManager.shared,
@@ -24,24 +24,31 @@ struct YouTubeWebView: UIViewRepresentable {
             )
         }
 
-        // Preserve Brave-style background playback.
+        // Keep the known-good Brave-style background media workaround.
         let backgroundScript = WKUserScript(
             source: MediaBackgroundingScript.source,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false,
             in: .page
         )
-
         contentController.addUserScript(backgroundScript)
 
-        // Inject YouTube media bridge.
+        // Hide only YouTube's "Open App" promotional CTA.
+        let appPromoScript = WKUserScript(
+            source: YouTubeAppPromoHidingScript.source,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .page
+        )
+        contentController.addUserScript(appPromoScript)
+
+        // Keep the existing YouTube media bridge unchanged.
         let mediaBridgeScript = WKUserScript(
             source: YouTubeMediaBridgeScript.source,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true,
             in: .page
         )
-
         contentController.addUserScript(mediaBridgeScript)
 
         configuration.userContentController = contentController
@@ -59,6 +66,8 @@ struct YouTubeWebView: UIViewRepresentable {
 
         webView = view
 
+        // Keep m.youtube.com: switching to youtube.com does not guarantee
+        // removal of YouTube's own Open App prompt and can change mobile UX.
         if let url = URL(string: "https://m.youtube.com") {
             view.load(URLRequest(url: url))
         }
