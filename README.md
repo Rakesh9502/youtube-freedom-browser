@@ -10,7 +10,7 @@ privacy and content blocking.
 - Lock screen media controls
 - Previous and Next track controls
 - Continuous playlist playback
-- Ad and tracker blocking
+- Basic WebKit blocking for selected third-party ad and marketing domains (does not reliably block YouTube's first-party ads)
 - Custom browser interface
 
 ## Platform
