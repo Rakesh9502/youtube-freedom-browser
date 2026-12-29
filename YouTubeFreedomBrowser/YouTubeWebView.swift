@@ -68,10 +68,25 @@ struct YouTubeWebView: UIViewRepresentable {
 
         webView = view
 
-        // Keep m.youtube.com: switching to youtube.com does not guarantee
-        // removal of YouTube's own Open App prompt and can change mobile UX.
-        if let url = URL(string: "https://m.youtube.com") {
-            view.load(URLRequest(url: url))
+        // Compile and install the conservative third-party content rules
+        // before the first navigation. If compilation fails, YouTube still loads.
+        WKContentRuleListStore.default().compileContentRuleList(
+            forIdentifier: AdBlockingContentRules.identifier,
+            encodedContentRuleList: AdBlockingContentRules.encoded
+        ) { ruleList, error in
+            if let ruleList {
+                contentController.add(ruleList)
+            } else if let error {
+                print("Content blocker unavailable: \(error.localizedDescription)")
+            }
+
+            DispatchQueue.main.async {
+                guard view.url == nil,
+                      let url = URL(string: "https://m.youtube.com") else {
+                    return
+                }
+                view.load(URLRequest(url: url))
+            }
         }
 
         return view
