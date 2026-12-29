@@ -21,6 +21,10 @@ targets:
         CFBundleDisplayName: YouTube
         UIBackgroundModes:
           - audio
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
 
     settings:
       base:
