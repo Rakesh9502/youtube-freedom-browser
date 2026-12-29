@@ -33,15 +33,8 @@ struct YouTubeWebView: UIViewRepresentable {
         )
         contentController.addUserScript(backgroundScript)
 
-        // Hide only YouTube's "Open App" promotional CTA.
-        let appPromoScript = WKUserScript(
-            source: YouTubeAppPromoHidingScript.source,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true,
-            in: .page
-        )
-        contentController.addUserScript(appPromoScript)
-
+        // Temporarily disable the Open App promo hider to test whether
+        // it is affecting YouTube's native header. Playback scripts remain unchanged.
         // Keep the existing YouTube media bridge unchanged.
         let mediaBridgeScript = WKUserScript(
             source: YouTubeMediaBridgeScript.source,
