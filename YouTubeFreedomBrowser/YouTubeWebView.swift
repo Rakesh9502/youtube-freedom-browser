@@ -8,6 +8,8 @@ struct YouTubeWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
 
         let configuration = WKWebViewConfiguration()
+        configuration.processPool = YouTubeWebProcessPool.shared
+        configuration.websiteDataStore = .default()
 
         // Preserve the playback features that are already working.
         configuration.allowsInlineMediaPlayback = true
