@@ -4,6 +4,26 @@ import WebKit
 struct YouTubeWebView: UIViewRepresentable {
 
     @Binding var webView: WKWebView?
+    @Binding var isPiPActive: Bool
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    final class Coordinator: NSObject, WKScriptMessageHandler {
+        var onPiPChanged: ((Bool) -> Void)?
+
+        func userContentController(
+            _ userContentController: WKUserContentController,
+            didReceive message: WKScriptMessage
+        ) {
+            guard message.name == "pipState",
+                  let active = message.body as? Bool else {
+                return
+            }
+            onPiPChanged?(active)
+        }
+    }
 
     func makeUIView(context: Context) -> WKWebView {
 
@@ -17,6 +37,41 @@ struct YouTubeWebView: UIViewRepresentable {
         configuration.mediaTypesRequiringUserActionForPlayback = []
 
         let contentController = WKUserContentController()
+        context.coordinator.onPiPChanged = { active in
+            DispatchQueue.main.async {
+                self.isPiPActive = active
+            }
+        }
+
+        // Report native WebKit PiP presentation changes to SwiftUI.
+        contentController.add(context.coordinator, name: "pipState")
+        let pipStateScript = WKUserScript(
+            source: """
+            (() => {
+                const report = (video) => {
+                    const active = video.webkitPresentationMode === "picture-in-picture";
+                    window.webkit?.messageHandlers?.pipState?.postMessage(active);
+                };
+                const attach = (video) => {
+                    if (video.__freedomPiPObserver) return;
+                    video.__freedomPiPObserver = true;
+                    video.addEventListener("webkitpresentationmodechanged", () => report(video));
+                    video.addEventListener("enterpictureinpicture", () => {
+                        window.webkit?.messageHandlers?.pipState?.postMessage(true);
+                    });
+                    video.addEventListener("leavepictureinpicture", () => {
+                        window.webkit?.messageHandlers?.pipState?.postMessage(false);
+                    });
+                };
+                document.querySelectorAll("video").forEach(attach);
+                new MutationObserver(() => document.querySelectorAll("video").forEach(attach))
+                    .observe(document.documentElement, { childList: true, subtree: true });
+            })();
+            """,
+            injectionTime: .atDocumentEnd,
+            forMainFrameOnly: true
+        )
+        contentController.addUserScript(pipStateScript)
 
         // Native Now Playing bridge (iOS 27+).
         if #available(iOS 27.0, *) {
