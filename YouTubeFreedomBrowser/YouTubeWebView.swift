@@ -1,6 +1,10 @@
 import SwiftUI
 import WebKit
 
+enum YouTubeWebProcessPool {
+    static let shared = WKProcessPool()
+}
+
 struct YouTubeWebView: UIViewRepresentable {
 
     @Binding var webView: WKWebView?
