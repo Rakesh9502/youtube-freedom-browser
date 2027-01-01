@@ -149,9 +149,20 @@ enum MediaBackgroundingScript {
                     false
                 );
 
-                // Allow YouTube and WebKit to observe PiP presentation
-                // mode changes so the page can keep its player state in sync.
-                // Background playback handling remains unchanged.
+                // Prevent page scripts from reacting to PiP presentation
+                // mode changes.
+                if (!video.presentationModeListener) {
+
+                    video.presentationModeListener = true;
+
+                    video.addEventListener(
+                        "webkitpresentationmodechanged",
+                        function (event) {
+                            event.stopPropagation();
+                        },
+                        true
+                    );
+                }
             }
 
             // Handle existing videos.
