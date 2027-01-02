@@ -22,13 +22,13 @@ struct YouTubeWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
         if #available(iOS 27.0, *) {
-            MediaRemoteCommandManager.shared.attach(to: view)
+            MediaRemoteCommandManager.shared.attach(to: view, expectedHost: "m.youtube.com")
         }
         webView = view
 
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: AdBlockingContentRules.identifier, encodedContentRuleList: AdBlockingContentRules.encoded) { ruleList, error in
             if let ruleList { controller.add(ruleList) }
-            else if let error { print("Content blocker unavailable: \\(error.localizedDescription)") }
+            else if let error { print("Content blocker unavailable: \(error.localizedDescription)") }
             DispatchQueue.main.async {
                 guard view.url == nil, let url = URL(string: "https://m.youtube.com") else { return }
                 view.load(URLRequest(url: url))
