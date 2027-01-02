@@ -16,6 +16,16 @@ struct YouTubeWebView: UIViewRepresentable {
 
         let contentController = WKUserContentController()
 
+        // Apply edge-to-edge safe-area handling to YouTube and YouTube Music.
+        // This is a layout-only script; it does not touch media playback.
+        let safeAreaScript = WKUserScript(
+            source: SafeAreaLayoutScript.source,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true,
+            in: .page
+        )
+        contentController.addUserScript(safeAreaScript)
+
         // Native Now Playing bridge (iOS 27+).
         if #available(iOS 27.0, *) {
             contentController.add(
@@ -33,8 +43,6 @@ struct YouTubeWebView: UIViewRepresentable {
         )
         contentController.addUserScript(backgroundScript)
 
-        // Temporarily disable the Open App promo hider to test whether
-        // it is affecting YouTube's native header. Playback scripts remain unchanged.
         // Hide only YouTube's "Open App" promotional CTA.
         let appPromoScript = WKUserScript(
             source: YouTubeAppPromoHidingScript.source,
@@ -59,6 +67,15 @@ struct YouTubeWebView: UIViewRepresentable {
             frame: .zero,
             configuration: configuration
         )
+
+        // The WebView fills the physical screen. The webpage uses CSS
+        // safe-area insets to keep its header and bottom tabs unobstructed.
+        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.contentInset = .zero
+        view.scrollView.scrollIndicatorInsets = .zero
+        view.backgroundColor = .black
+        view.isOpaque = false
+        view.scrollView.backgroundColor = .black
 
         view.allowsBackForwardNavigationGestures = true
 
