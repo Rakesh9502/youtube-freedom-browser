@@ -22,6 +22,7 @@ struct ContentView: View {
 
                 if hasOpenedMusic {
                     MusicWebView(webView: $musicWebView)
+                        .ignoresSafeArea(edges: [.top, .bottom])
                         .opacity(destination == "music" ? 1 : 0)
                         .allowsHitTesting(destination == "music" && !showSwitcher)
                         .accessibilityHidden(destination != "music")
