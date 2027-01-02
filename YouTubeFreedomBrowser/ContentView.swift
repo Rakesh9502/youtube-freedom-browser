@@ -65,6 +65,15 @@ struct ContentView: View {
             .preferredColorScheme(.dark)
             .animation(.easeInOut(duration: 0.2), value: destination)
         }
+        .onChange(of: destination) { newValue in
+            if #available(iOS 27.0, *) {
+                if newValue == "music", let musicWebView {
+                    MediaRemoteCommandManager.shared.attach(to: musicWebView, expectedHost: "music.youtube.com")
+                } else if let youtubeWebView {
+                    MediaRemoteCommandManager.shared.attach(to: youtubeWebView, expectedHost: "m.youtube.com")
+                }
+            }
+        }
     }
 
     private var switcherOverlay: some View {
