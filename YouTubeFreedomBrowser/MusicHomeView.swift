@@ -73,16 +73,16 @@ struct MusicHomeView: View {
         let js = """
         (() => {
           const remote = window.__youtubeFreedomRemote;
-          if (!remote || typeof remote.\\(command) !== "function") return "notReady";
-          remote.\\(command)();
+          if (!remote || typeof remote.\(command) !== "function") return "notReady";
+          remote.\(command)();
           return "sent";
         })();
         """
         webView.evaluateJavaScript(js) { result, error in
             DispatchQueue.main.async {
-                if let error { commandStatus = "Command error: \\(error.localizedDescription)" }
+                if let error { commandStatus = "Command error: \(error.localizedDescription)" }
                 else if (result as? String) == "notReady" { commandStatus = "Player not ready. Open a YouTube video first." }
-                else { commandStatus = "\\(command.capitalized) command sent." }
+                else { commandStatus = "\(command.capitalized) command sent." }
             }
         }
     }
