@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - feature/youtube-music-navigation
   workflow_dispatch:
 
 jobs:
