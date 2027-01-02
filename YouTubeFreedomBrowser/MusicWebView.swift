@@ -16,6 +16,7 @@ struct MusicWebView: UIViewRepresentable {
             controller.add(MediaRemoteCommandManager.shared, name: "mediaBridge")
         }
         controller.addUserScript(WKUserScript(source: MediaBackgroundingScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        controller.addUserScript(WKUserScript(source: MusicTopSafeAreaScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         controller.addUserScript(WKUserScript(source: YouTubeAppPromoHidingScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
         controller.addUserScript(WKUserScript(source: MusicMediaBridgeScript.source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: .page))
         configuration.userContentController = controller
