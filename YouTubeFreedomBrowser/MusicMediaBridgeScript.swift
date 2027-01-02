@@ -51,6 +51,15 @@ enum MusicMediaBridgeScript {
         if (element) element.click();
       }
 
+      function installTrackActions() {
+        const mediaSession = navigator.mediaSession;
+        if (!mediaSession || typeof mediaSession.setActionHandler !== "function") return;
+        try { mediaSession.setActionHandler("seekbackward", null); } catch (_) {}
+        try { mediaSession.setActionHandler("seekforward", null); } catch (_) {}
+        try { mediaSession.setActionHandler("previoustrack", () => perform("previous")); } catch (_) {}
+        try { mediaSession.setActionHandler("nexttrack", () => perform("next")); } catch (_) {}
+      }
+
       function perform(action) {
         const v = video();
         if (action === "play") {
@@ -114,7 +123,7 @@ enum MusicMediaBridgeScript {
         attachedVideo = null;
         attach();
       }, 300));
-      document.addEventListener("visibilitychange", () => postState(true));
+      document.addEventListener("visibilitychange", () => { installTrackActions(); postState(true); });\n      installTrackActions();
       attach();
       // A low-frequency retry handles YouTube Music replacing its player without
       // producing a useful DOM insertion record; it does not post state each tick.
