@@ -8,7 +8,7 @@ enum YouTubeMusicEntryScript {
       const buttonId = "youtube-freedom-open-music";
 
       function onYouPage() {
-        return /^\\/feed\\/(you|library)(\\/|$)/i.test(location.pathname);
+        return location.pathname.startsWith("/feed/you") || location.pathname.startsWith("/feed/library");
       }
 
       function refresh() {
