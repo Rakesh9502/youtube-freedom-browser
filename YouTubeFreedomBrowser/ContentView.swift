@@ -9,9 +9,9 @@ struct ContentView: View {
             Color.black.ignoresSafeArea()
 
             YouTubeWebView(webView: $webView)
-                // Respect the top safe area so YouTube's header stays below
-                // the Dynamic Island; extend only behind the bottom home area.
-                .ignoresSafeArea(edges: .bottom)
+                // Let the webpage paint edge-to-edge. Safe-area spacing for
+                // interactive webpage controls is handled inside the page.
+                .ignoresSafeArea()
         }
         .background(Color.black)
         .preferredColorScheme(.dark)
