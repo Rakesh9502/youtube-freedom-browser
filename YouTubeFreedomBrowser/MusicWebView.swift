@@ -23,7 +23,7 @@ struct MusicWebView: UIViewRepresentable {
 
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.allowsBackForwardNavigationGestures = true
-        view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.scrollView.contentInsetAdjustmentBehavior = .automatic
         webView = view
 
         if #available(iOS 27.0, *) {
