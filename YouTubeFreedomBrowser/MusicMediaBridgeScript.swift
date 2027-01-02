@@ -7,7 +7,7 @@ enum MusicMediaBridgeScript {
       window.__freedomMusicBridgeInstalled = true;
 
       const video = () => document.querySelector("video");
-      const findButton = (selectors) => {
+      const findButton = selectors => {
         for (const selector of selectors) {
           const element = document.querySelector(selector);
           if (element) return element;
@@ -18,6 +18,7 @@ enum MusicMediaBridgeScript {
       let attachedVideo = null;
       let lastPostAt = 0;
       let pendingPost = 0;
+      let mediaSessionPatchInstalled = false;
 
       function postState(force = false) {
         const v = video();
@@ -51,7 +52,36 @@ enum MusicMediaBridgeScript {
         if (element) element.click();
       }
 
-      let mediaSessionPatchInstalled = false;
+      function perform(action) {
+        const v = video();
+        if (action === "play") {
+          if (v) { const p = v.play(); p?.catch?.(() => {}); }
+          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Play']"]);
+        } else if (action === "pause") {
+          if (v) v.pause();
+          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Pause']"]);
+        } else if (action === "toggle") {
+          if (v) {
+            if (v.paused) { const p = v.play(); p?.catch?.(() => {}); }
+            else v.pause();
+          } else click(["ytmusic-player-bar .play-pause-button"]);
+        } else if (action === "next") {
+          click(["ytmusic-player-bar .next-button", "ytmusic-player-bar [aria-label='Next']", "tp-yt-paper-icon-button.next-button"]);
+        } else if (action === "previous") {
+          click(["ytmusic-player-bar .previous-button", "ytmusic-player-bar [aria-label='Previous']", "tp-yt-paper-icon-button.previous-button"]);
+        }
+        setTimeout(() => postState(true), 450);
+      }
+
+      function installTrackActions() {
+        const mediaSession = navigator.mediaSession;
+        if (!mediaSession || typeof mediaSession.setActionHandler !== "function") return;
+        try { mediaSession.setActionHandler("seekbackward", null); } catch (_) {}
+        try { mediaSession.setActionHandler("seekforward", null); } catch (_) {}
+        try { mediaSession.setActionHandler("previoustrack", () => perform("previous")); } catch (_) {}
+        try { mediaSession.setActionHandler("nexttrack", () => perform("next")); } catch (_) {}
+      }
+
       function patchMediaSessionAPI() {
         if (mediaSessionPatchInstalled) return;
         const mediaSession = navigator.mediaSession;
@@ -80,36 +110,6 @@ enum MusicMediaBridgeScript {
         } catch (_) {}
       }
 
-      function installTrackActions() {
-        const mediaSession = navigator.mediaSession;
-        if (!mediaSession || typeof mediaSession.setActionHandler !== "function") return;
-        try { mediaSession.setActionHandler("seekbackward", null); } catch (_) {}
-        try { mediaSession.setActionHandler("seekforward", null); } catch (_) {}
-        try { mediaSession.setActionHandler("previoustrack", () => perform("previous")); } catch (_) {}
-        try { mediaSession.setActionHandler("nexttrack", () => perform("next")); } catch (_) {}
-      }
-
-      function perform(action) {
-        const v = video();
-        if (action === "play") {
-          if (v) { const p = v.play(); p?.catch?.(() => {}); }
-          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Play']"]);
-        } else if (action === "pause") {
-          if (v) v.pause();
-          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Pause']"]);
-        } else if (action === "toggle") {
-          if (v) {
-            if (v.paused) { const p = v.play(); p?.catch?.(() => {}); }
-            else v.pause();
-          } else click(["ytmusic-player-bar .play-pause-button"]);
-        } else if (action === "next") {
-          click(["ytmusic-player-bar .next-button", "ytmusic-player-bar [aria-label='Next']", "tp-yt-paper-icon-button.next-button"]);
-        } else if (action === "previous") {
-          click(["ytmusic-player-bar .previous-button", "ytmusic-player-bar [aria-label='Previous']", "tp-yt-paper-icon-button.previous-button"]);
-        }
-        setTimeout(() => postState(true), 450);
-      }
-
       window.__youtubeFreedomRemote = {
         play: () => perform("play"),
         pause: () => perform("pause"),
@@ -119,19 +119,23 @@ enum MusicMediaBridgeScript {
       };
 
       function attach() {
+        patchMediaSessionAPI();
+        installTrackActions();
         const v = video();
         if (!v || v === attachedVideo) return;
         attachedVideo = v;
         ["play", "playing", "pause", "ended", "loadedmetadata", "durationchange", "seeked"].forEach(name => {
-          v.addEventListener(name, () => postState(true));
+          v.addEventListener(name, () => {
+            installTrackActions();
+            postState(true);
+          });
         });
         v.addEventListener("timeupdate", () => postState(false));
         postState(true);
       }
 
       function nodeContainsVideo(node) {
-        return node?.nodeType === 1 &&
-          (node.tagName === "VIDEO" || !!node.querySelector?.("video"));
+        return node?.nodeType === 1 && (node.tagName === "VIDEO" || !!node.querySelector?.("video"));
       }
 
       const observer = new MutationObserver(records => {
@@ -144,99 +148,26 @@ enum MusicMediaBridgeScript {
           }
         }
       });
-      if (document.documentElement) {
-        observer.observe(document.documentElement, { childList: true, subtree: true });
-      }
+      if (document.documentElement) observer.observe(document.documentElement, { childList: true, subtree: true });
 
       document.addEventListener("yt-navigate-finish", () => setTimeout(() => {
         attachedVideo = null;
         attach();
       }, 300));
-      document.addEventListener("visibilitychange", () => { installTrackActions(); postState(true); });\n      installTrackActions();
-      attach();
-      // A low-frequency retry handles YouTube Music replacing its player without
-      // producing a useful DOM insertion record; it does not post state each tick.
-      setInterval(() => { patchMediaSessionAPI(); installTrackActions(); attach(); }, 2500);
-    })();
-    """#
-}
-
-        const mediaSession = navigator.mediaSession;
-        if (!mediaSession || typeof mediaSession.setActionHandler !== "function") return;
-        try { mediaSession.setActionHandler("seekbackward", null); } catch (_) {}
-        try { mediaSession.setActionHandler("seekforward", null); } catch (_) {}
-        try { mediaSession.setActionHandler("previoustrack", () => perform("previous")); } catch (_) {}
-        try { mediaSession.setActionHandler("nexttrack", () => perform("next")); } catch (_) {}
-      }
-
-      function perform(action) {
-        const v = video();
-        if (action === "play") {
-          if (v) { const p = v.play(); p?.catch?.(() => {}); }
-          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Play']"]);
-        } else if (action === "pause") {
-          if (v) v.pause();
-          else click(["ytmusic-player-bar .play-pause-button", "ytmusic-player-bar [aria-label*='Pause']"]);
-        } else if (action === "toggle") {
-          if (v) {
-            if (v.paused) { const p = v.play(); p?.catch?.(() => {}); }
-            else v.pause();
-          } else click(["ytmusic-player-bar .play-pause-button"]);
-        } else if (action === "next") {
-          click(["ytmusic-player-bar .next-button", "ytmusic-player-bar [aria-label='Next']", "tp-yt-paper-icon-button.next-button"]);
-        } else if (action === "previous") {
-          click(["ytmusic-player-bar .previous-button", "ytmusic-player-bar [aria-label='Previous']", "tp-yt-paper-icon-button.previous-button"]);
-        }
-        setTimeout(() => postState(true), 450);
-      }
-
-      window.__youtubeFreedomRemote = {
-        play: () => perform("play"),
-        pause: () => perform("pause"),
-        toggle: () => perform("toggle"),
-        next: () => perform("next"),
-        previous: () => perform("previous")
-      };
-
-      function attach() {
-        const v = video();
-        if (!v || v === attachedVideo) return;
-        attachedVideo = v;
-        ["play", "playing", "pause", "ended", "loadedmetadata", "durationchange", "seeked"].forEach(name => {
-          v.addEventListener(name, () => postState(true));
-        });
-        v.addEventListener("timeupdate", () => postState(false));
+      document.addEventListener("visibilitychange", () => {
+        patchMediaSessionAPI();
+        installTrackActions();
         postState(true);
-      }
-
-      function nodeContainsVideo(node) {
-        return node?.nodeType === 1 &&
-          (node.tagName === "VIDEO" || !!node.querySelector?.("video"));
-      }
-
-      const observer = new MutationObserver(records => {
-        for (const record of records) {
-          for (const node of record.addedNodes) {
-            if (nodeContainsVideo(node)) {
-              attach();
-              return;
-            }
-          }
-        }
       });
-      if (document.documentElement) {
-        observer.observe(document.documentElement, { childList: true, subtree: true });
-      }
 
-      document.addEventListener("yt-navigate-finish", () => setTimeout(() => {
-        attachedVideo = null;
-        attach();
-      }, 300));
-      document.addEventListener("visibilitychange", () => { installTrackActions(); postState(true); });\n      installTrackActions();
+      patchMediaSessionAPI();
+      installTrackActions();
       attach();
-      // A low-frequency retry handles YouTube Music replacing its player without
-      // producing a useful DOM insertion record; it does not post state each tick.
-      setInterval(attach, 2500);
+      setInterval(() => {
+        patchMediaSessionAPI();
+        installTrackActions();
+        attach();
+      }, 2500);
     })();
     """#
 }
